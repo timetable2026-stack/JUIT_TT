@@ -519,7 +519,7 @@ function EmailLog({ log }: { log: EmailLogEntry[] }) {
 function Setup({ status }: { status: Status }) {
   const { base } = useSpace();
   const c = status.config!;
-  const [to, setTo] = useState("gaurav.negi@juitsolan.in"); const [msg, setMsg] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const [to, setTo] = useState("timetable2026@juitsolan.in"); const [msg, setMsg] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const test = async () => { setBusy(true); setMsg(null); try { const r = await api<any>(`${base}/api/admin/test-email`, { method: "POST", body: JSON.stringify({ to }) }); setMsg(r.ok ? `Sent via ${r.transport}. Check the inbox (and spam) of ${to}.` : `Not sent: ${r.error}`); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } };
   return (
     <div className="card">
