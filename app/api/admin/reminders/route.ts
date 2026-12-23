@@ -39,6 +39,8 @@ async function handlePOST(req: Request) {
     if (Array.isArray(body.reminderDays)) patch.reminderDays = body.reminderDays.map(String);
     if (Array.isArray(body.holidays)) patch.holidays = [...new Set(body.holidays.map(String))].sort();
     if (typeof body.remindOnlyWithClasses === "boolean") patch.remindOnlyWithClasses = body.remindOnlyWithClasses;
+    if (Array.isArray(body.ccFacultyIds)) patch.ccFacultyIds = [...new Set(body.ccFacultyIds.map(String))].slice(0, 50);
+    if (Array.isArray(body.ccEmails)) patch.ccEmails = [...new Set(body.ccEmails.map((e: unknown) => String(e).trim().toLowerCase()).filter((e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))].slice(0, 50);
     return Response.json({ ok: true, settings: await getStore(spaceOf(req)).saveSettings(patch) });
   }
   return Response.json({ error: "Unknown action" }, { status: 400 });

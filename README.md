@@ -133,6 +133,26 @@ else is independent per copy — versions, alerts, acknowledgements, preferences
 email log — and emails sent from the `/2026` copy link back to `/2026`. The morning reminder run covers
 both copies. Copies are declared in `lib/space.ts`; adding a third is one line there plus a schema file.
 
+## 2e. Requests from the mailbox, copy list, automatic "seen"
+
+**Mailbox → Requests.** The site reads the TTC mailbox over IMAP with the same credentials it sends
+with (`SMTP_USER`/`SMTP_PASS`; or `IMAP_USER`/`IMAP_PASS`, host `IMAP_HOST`, default imap.gmail.com).
+For Google Workspace, IMAP must be on for the account (Gmail → Settings → Forwarding and POP/IMAP).
+Run `supabase/schema_requests.sql` once. Every received email then appears in **Admin → Requests**
+exactly as written, tagged with the faculty codes, courses, rooms and days it mentions and linked to the
+sender's faculty code; replies sent from the mailbox show in the thread. The TTC marks each one
+**Done** (with a note; the live version number is recorded) or **Not needed**; the "Still to do" list is
+what is asked for and not yet done. Mail is read when the Requests page is opened (at most every
+5 minutes), by "Check mailbox now", and in the daily run. Nothing is changed in the mailbox itself.
+
+**Copy list.** On Upload & publish, "Copy all changes to" holds faculty codes and addresses that
+receive, on every publish, one email with *every* change (not just their own) and the complete
+faculty timetable attached. It is saved in settings; extra addresses can be added for one publish.
+
+**Seen automatically.** Opening the portal with one's own timetable marks each update that affects
+that person as seen, with the time of the visit; the Alerts tab and "Who has seen it" show the stamp.
+There is no button to press.
+
 ## 3. Run locally
 
 ```bash

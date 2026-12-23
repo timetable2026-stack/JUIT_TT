@@ -134,6 +134,11 @@ export interface Settings {
   reminderDays: string[];        // weekdays reminders go out on
   holidays: string[];            // ISO dates with no classes and no reminders
   remindOnlyWithClasses: boolean;
+  /** Faculty (by code) and extra addresses who receive every change of every publish, as one digest. */
+  ccFacultyIds: string[];
+  ccEmails: string[];
+  /** Mailbox sync cursors (IMAP UIDs) and the last result. */
+  mailSync?: { inboxUid: number; sentUid: number; at?: string; error?: string; added?: number };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -142,7 +147,32 @@ export const DEFAULT_SETTINGS: Settings = {
   reminderDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
   holidays: [],
   remindOnlyWithClasses: true,
+  ccFacultyIds: [],
+  ccEmails: [],
 };
+
+/** One email in the TTC mailbox, kept as it is. Incoming mail is a request until the
+ *  TTC marks it done or not needed; sent mail is kept so replies show in the thread. */
+export interface MailRequest {
+  id: number;
+  messageId: string;
+  threadKey: string;
+  direction: "in" | "out";
+  fromEmail: string;
+  fromName: string;
+  toEmails: string;
+  facultyId?: string;      // matched by address against the live faculty list
+  subject: string;
+  receivedAt: string;
+  body: string;            // plain text, as received (quoted replies trimmed off the end)
+  status: "pending" | "done" | "dismissed" | "reply";
+  doneAt?: string;
+  doneNote?: string;
+  doneVersionId?: number;
+  tags: string[];          // faculty codes, course codes, rooms, days mentioned
+  mailbox: string;         // INBOX / Sent
+  uid: number;
+}
 
 export interface Ack {
   versionId: number;

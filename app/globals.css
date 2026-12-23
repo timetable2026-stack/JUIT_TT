@@ -345,3 +345,11 @@ table.heat th { text-align: center; }
 .sselect-opt.selected::after { content: "✓"; color: var(--good); margin-left: 6px; }
 .sselect-empty { padding: 12px; color: var(--muted); font-size: 13px; }
 .sselect-foot { padding: 6px 10px 4px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); margin-top: 4px; }
+
+/* Requests from the mailbox */
+.mail-body { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13.5px; line-height: 1.5; margin: 0; padding: 10px 12px; max-height: 320px; overflow: auto; background: var(--card); }
+.mail-body.small { font-size: 12.5px; max-height: 160px; }
+.mail-reply { border-top: 1px dashed var(--line); padding: 6px 12px 0; background: var(--soft); }
+.req.done .mail-body { opacity: .75; }
+.cc-box { border: 1px dashed var(--line); border-radius: var(--radius); padding: 10px 12px; background: var(--soft); }
+.pill .x { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 0 0 4px; }

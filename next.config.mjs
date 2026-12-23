@@ -10,7 +10,7 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   compress: true,
-  serverExternalPackages: ["xlsx", "nodemailer", "jszip"],
+  serverExternalPackages: ["xlsx", "nodemailer", "jszip", "imapflow", "mailparser"],
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },

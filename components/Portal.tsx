@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DAYS, type Announcement, type Change, type Faculty, type Prefs, type PublicPayload, type Slot } from "@/lib/types";
 import { allSections, slotBatches } from "@/lib/exportGrid";
 import { ThemeToggle } from "./ThemeToggle";
@@ -58,6 +58,18 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
     return payload.recentPublishes.filter((p) => !seenVersions.has(p.id) && (p.changes.length === 0 || p.changes.some((c) => c.affectedFacultyIds.includes(me.id)))).length;
   }, [payload, me, seenVersions]);
   const myPrefs: Prefs | undefined = useMemo(() => payload?.prefs.find((p) => p.facultyId === me?.id), [payload, me]);
+  const seenAt = useMemo(() => new Map((payload?.acks ?? []).filter((a) => a.facultyId === me?.id).map((a) => [a.versionId, a.seenAt])), [payload, me]);
+
+  // Opening the timetable counts as having seen it: every update that affects this person
+  // is marked seen (with the time of this visit) as soon as their timetable is on screen.
+  const acked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!payload || !me) return;
+    const due = payload.recentPublishes.filter((p) => !seenVersions.has(p.id) && (p.changes.length === 0 || p.changes.some((c) => c.affectedFacultyIds.includes(me.id))) && !acked.current.has(`${me.id}:${p.id}`));
+    if (!due.length) return;
+    for (const p of due) acked.current.add(`${me.id}:${p.id}`);
+    Promise.all(due.map((p) => fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: p.id, facultyId: me.id }) }).catch(() => null))).then(() => load());
+  }, [payload, me, seenVersions]);
 
   const pick = (f: Faculty) => { try { localStorage.setItem(FID_KEY, f.id); } catch {} setFid(f.id); setPicking(false); };
   const pickTab = (k: Tab) => { setTab(k); setJump(null); try { localStorage.setItem(TAB_KEY, k); } catch {} };
@@ -110,7 +122,7 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
         {tab === "week" && !me && <div className="card"><p>Pick your name to see your week.</p><button className="btn primary" onClick={() => setPicking(true)}>Choose my name</button></div>}
         {tab === "sections" && <Sections payload={payload} onCell={setModal} initial={jump?.kind === "section" ? jump.id : undefined} />}
         {tab === "rooms" && <Rooms payload={payload} onCell={setModal} initial={jump?.kind === "room" ? jump.id : undefined} />}
-        {tab === "alerts" && <Alerts payload={payload} me={me} seen={seenVersions} onAck={async (vid) => { if (!me) return; await fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: vid, facultyId: me.id }) }); load(); }} />}
+        {tab === "alerts" && <Alerts payload={payload} me={me} seen={seenVersions} seenAt={seenAt} onAck={async (vid) => { if (!me) return; await fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: vid, facultyId: me.id }) }); load(); }} />}
         {tab === "people" && <People payload={payload} me={me} onCell={setModal} initial={jump?.kind === "faculty" ? jump.id : undefined} />}
 
         <div className="footer">
@@ -376,7 +388,7 @@ function Rooms({ payload, onCell, initial }: { payload: PublicPayload; onCell: (
   );
 }
 
-function Alerts({ payload, me, seen, onAck }: { payload: PublicPayload; me: Faculty | null; seen: Set<number>; onAck: (versionId: number) => void }) {
+function Alerts({ payload, me, seen, seenAt, onAck }: { payload: PublicPayload; me: Faculty | null; seen: Set<number>; seenAt: Map<number, string>; onAck: (versionId: number) => void }) {
   const [filter, setFilter] = useState<"mine" | "all">(me ? "mine" : "all");
   const anns = payload.announcements.filter((a) => filter === "all" || audienceIncludes(a, me, payload));
   const pubs = payload.recentPublishes.map((p) => ({ ...p, shown: filter === "mine" && me ? p.changes.filter((c) => c.affectedFacultyIds.includes(me.id)) : p.changes })).filter((p) => p.changes.length === 0 || p.shown.length > 0 || filter === "all");
@@ -401,7 +413,7 @@ function Alerts({ payload, me, seen, onAck }: { payload: PublicPayload; me: Facu
           <div key={p.id} className="alert-group">
             <div className="alert-head">
               <div><b>Timetable version {p.id}</b> <span className="muted small">· {fmtDate(p.publishedAt)} · {p.changes.length === 0 ? "first publish of the semester" : `${p.changes.length} change${p.changes.length > 1 ? "s" : ""}${filter === "mine" ? `, ${p.shown.length} affecting you` : ""}`}</span></div>
-              {me && mineAffected && (seen.has(p.id) ? <span className="pill good">Seen</span> : <button className="btn sm primary" onClick={() => onAck(p.id)}>Mark as seen</button>)}
+              {me && mineAffected && (seen.has(p.id) ? <span className="pill good" title="Marked automatically when you opened your timetable">✓ Seen · {fmtDate(seenAt.get(p.id) ?? "")}</span> : <span className="pill warn">Marking as seen…</span>)}
             </div>
             {p.note && <div className="alert-note"><b>TTC note:</b> {p.note}</div>}
             {p.shown.slice(0, 60).map((c) => <ChangeRow key={c.id} c={c} mine={!!me && c.affectedFacultyIds.includes(me.id)} />)}

@@ -7,13 +7,14 @@ import { ThemeToggle } from "./ThemeToggle";
 import { LoadingScreen } from "./LoadingScreen";
 import { Statistics } from "./Statistics";
 import { SearchSelect } from "./SearchSelect";
+import { Requests } from "./Requests";
 
 interface VersionRow { id: number; status: string; createdAt: string; publishedAt?: string; note?: string; fileName?: string; summary: { slots: number; faculty: number; changes: number; affectedFaculty: number }; changes: Change[]; issues: Issue[]; faculty: Faculty[]; semesters: string[] }
 interface Status { admin: boolean; config?: { store: string; email: boolean; transport?: string; from: string | null; cron: boolean; site: { url: string; department: string; institute: string } }; versions?: VersionRow[]; emailLog?: EmailLogEntry[]; announcements?: Announcement[]; acks?: Ack[]; prefs?: Prefs[]; settings?: Settings }
 interface Conversion { used: boolean; groups: string[]; report: { sheet: string; day: string; classes: number }[]; notes: string[]; carriedFaculty: number }
 interface UploadResult { ok: boolean; draftId: number | null; fileName: string; issues: Issue[]; changes: Change[]; byFaculty: Record<string, string[]>; summary: { slots: number; faculty: number; changes: number; affectedFaculty: number } | null; isFirstPublish: boolean; conversion: Conversion | null; data: Dataset | null; error?: string }
 
-type Section = "overview" | "upload" | "stats" | "reminders" | "announce" | "versions" | "reach" | "people" | "email" | "settings";
+type Section = "overview" | "upload" | "stats" | "requests" | "reminders" | "announce" | "versions" | "reach" | "people" | "email" | "settings";
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { ...init, headers: init?.body instanceof FormData ? init?.headers : { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -33,7 +34,8 @@ function AdminInner({ spaceLabel }: { spaceLabel?: string }) {
   const [section, setSection] = useState<Section>("overview");
   const [pw, setPw] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const reload = () => api<Status>(`${base}/api/admin/status`).then(setStatus).catch((e) => setErr(e.message));
+  const [pendingReq, setPendingReq] = useState<number | null>(null);
+  const reload = () => api<Status>(`${base}/api/admin/status`).then((st) => { setStatus(st); if (st.admin) api<any>(`${base}/api/admin/requests?sync=0`).then((r) => setPendingReq((r.requests ?? []).filter((x: any) => x.status === "pending" && x.direction === "in").length)).catch(() => {}); }).catch((e) => setErr(e.message));
   useEffect(() => { reload(); }, []);
 
   if (!status) return <AdminShell label={spaceLabel}><LoadingScreen message="Opening the TTC admin…" /></AdminShell>;
@@ -55,7 +57,7 @@ function AdminInner({ spaceLabel }: { spaceLabel?: string }) {
   );
 
   const live = status.versions?.find((v) => v.status === "published") ?? null;
-  const nav: [Section, string][] = [["overview", "Overview"], ["upload", "Upload & publish"], ["stats", "Load & statistics"], ["reminders", "Daily reminders"], ["announce", "Announcements"], ["reach", "Who has seen it"], ["versions", "Versions & rollback"], ["people", "People"], ["email", "Email log"], ["settings", "Setup"]];
+  const nav: [Section, string][] = [["overview", "Overview"], ["upload", "Upload & publish"], ["stats", "Load & statistics"], ["requests", pendingReq ? `Requests (${pendingReq})` : "Requests"], ["reminders", "Daily reminders"], ["announce", "Announcements"], ["reach", "Who has seen it"], ["versions", "Versions & rollback"], ["people", "People"], ["email", "Email log"], ["settings", "Setup"]];
 
   return (
     <AdminShell label={spaceLabel} right={<><a className="btn sm" href={base || "/"} target="_blank">Open portal ↗</a><button className="btn sm" onClick={async () => { await api(`${base}/api/admin/logout`, { method: "POST" }); reload(); }}>Sign out</button></>}>
@@ -64,8 +66,9 @@ function AdminInner({ spaceLabel }: { spaceLabel?: string }) {
         <main className="stack">
           {err && <div className="notice bad">{err}</div>}
           {section === "overview" && <Overview status={status} live={live} go={setSection} />}
-          {section === "upload" && <Upload live={live} onPublished={() => { reload(); setSection("reach"); }} />}
+          {section === "upload" && <Upload settings={status.settings} live={live} onPublished={() => { reload(); setSection("reach"); }} />}
           {section === "stats" && (live ? <Statistics /> : <div className="card muted">Publish a timetable first; statistics are computed from the live version.</div>)}
+          {section === "requests" && <Requests onCount={setPendingReq} />}
           {section === "reminders" && <Reminders status={status} live={live} onDone={reload} />}
           {section === "announce" && <Announce live={live} anns={status.announcements ?? []} onDone={reload} />}
           {section === "versions" && <Versions versions={status.versions ?? []} onDone={reload} />}
@@ -143,8 +146,13 @@ function Overview({ status, live, go }: { status: Status; live: VersionRow | nul
 }
 
 // ---------------------------------------------------------------- Upload
-function Upload({ live, onPublished }: { live: VersionRow | null; onPublished: () => void }) {
+function Upload({ live, onPublished, settings }: { live: VersionRow | null; onPublished: () => void; settings?: Settings }) {
   const { base } = useSpace();
+  const [ccIds, setCcIds] = useState<string[]>(settings?.ccFacultyIds ?? []);
+  const [ccEmails, setCcEmails] = useState<string[]>(settings?.ccEmails ?? []);
+  const [ccExtra, setCcExtra] = useState("");
+  const [ccSaved, setCcSaved] = useState<string | null>(null);
+  const saveCc = async (ids: string[], emails: string[]) => { setCcIds(ids); setCcEmails(emails); try { await api(`${base}/api/admin/reminders`, { method: "POST", body: JSON.stringify({ action: "settings", ccFacultyIds: ids, ccEmails: emails }) }); setCcSaved("Copy list saved"); setTimeout(() => setCcSaved(null), 1500); } catch (e: any) { setCcSaved(e.message); } };
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [res, setRes] = useState<UploadResult | null>(null);
@@ -164,7 +172,7 @@ function Upload({ live, onPublished }: { live: VersionRow | null; onPublished: (
   const publish = async () => {
     if (!res?.draftId) return;
     setBusy("Publishing…"); setErr(null);
-    try { const r = await api<any>(`${base}/api/admin/publish`, { method: "POST", body: JSON.stringify({ draftId: res.draftId, note, sendEmail }) }); setDone(r); }
+    try { const r = await api<any>(`${base}/api/admin/publish`, { method: "POST", body: JSON.stringify({ draftId: res.draftId, note, sendEmail, cc: ccExtra.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean) }) }); setDone(r); }
     catch (e: any) { setErr(e.message); } finally { setBusy(null); setConfirming(false); }
   };
 
@@ -182,7 +190,7 @@ function Upload({ live, onPublished }: { live: VersionRow | null; onPublished: (
       <div className="card">
         <h2>Published version {done.versionId} ✓</h2>
         <p>The portal is updated and every affected faculty member's Alerts tab shows their changes.</p>
-        <p className="small">Email: <b>{done.emails.sent} sent</b>{done.emails.failed ? `, ${done.emails.failed} failed` : ""}{done.emails.skipped ? `, ${done.emails.skipped} skipped (email not configured or no address)` : ""} of {done.emails.recipients} recipient{done.emails.recipients === 1 ? "" : "s"}.</p>
+        <p className="small">Email: <b>{done.emails.sent} sent</b>{done.emails.failed ? `, ${done.emails.failed} failed` : ""}{done.emails.skipped ? `, ${done.emails.skipped} skipped (email not configured or no address)` : ""} of {done.emails.recipients} recipient{done.emails.recipients === 1 ? "" : "s"}{(done.emails as any).cc ? `, plus ${(done.emails as any).cc} on the copy list with all changes` : ""}.</p>
         <div className="row"><button className="btn primary" onClick={onPublished}>See who has seen it</button><button className="btn" onClick={() => { setDone(null); setRes(null); }}>Upload another file</button></div>
       </div>
     </>
@@ -237,7 +245,7 @@ function Upload({ live, onPublished }: { live: VersionRow | null; onPublished: (
                 {view === "faculty" && byFaculty.map((g) => (
                   <div className="alert-group" key={g.fid} style={{ marginBottom: 8 }}>
                     <div className="alert-head"><b>{g.name}</b><div className="row"><span className="muted small">{g.changes.length} change{g.changes.length === 1 ? "" : "s"} · {facById.get(g.fid)?.email || "no email on file"}</span><button className="btn sm" onClick={() => setPreview(preview === g.fid ? null : g.fid)}>{preview === g.fid ? "Hide email" : "Preview email"}</button></div></div>
-                    {preview === g.fid && <div className="alert-note" style={{ background: "var(--card-2)", color: "inherit" }}><b>Subject:</b> Timetable update: {g.changes.length} change{g.changes.length === 1 ? "" : "s"} to your classes<br /><b>To:</b> {facById.get(g.fid)?.email || "— (not sent: no address)"}<br /><span className="small muted">Lists the changes below, your note, a “View and mark as seen” button and the updated weekly grid.</span></div>}
+                    {preview === g.fid && <div className="alert-note" style={{ background: "var(--card-2)", color: "inherit" }}><b>Subject:</b> Timetable update: {g.changes.length} change{g.changes.length === 1 ? "" : "s"} to your classes<br /><b>To:</b> {facById.get(g.fid)?.email || "— (not sent: no address)"}<br /><span className="small muted">Lists the changes below, your note, a “View the changes” button (opening it is recorded as seen) and the updated weekly grid.</span></div>}
                     {g.changes.map((c) => <ChangeRow key={c.id} c={c} />)}
                   </div>
                 ))}
@@ -254,6 +262,16 @@ function Upload({ live, onPublished }: { live: VersionRow | null; onPublished: (
           <div className="stack">
             <div><label className="field" htmlFor="publish-note">Note shown with the alert and in the email (optional)</label><input id="publish-note" type="text" placeholder='e.g. "CR13 closed for repair until 20 Jan; those classes moved to CR16"' value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></div>
             <label className="row small"><input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} /> Email {res.isFirstPublish ? "all faculty" : "the affected faculty"} now (the Alerts tab updates either way)</label>
+            <div className="cc-box">
+              <div className="row between" style={{ flexWrap: "wrap", gap: 6 }}><b className="small">Copy all changes to</b><span className="muted small">{ccSaved ?? "Each person below gets one email listing every change (not only their own) with the complete faculty timetable attached. Saved for every publish."}</span></div>
+              <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                {ccIds.map((id) => { const f = facById.get(id); return <span key={id} className={`pill ${f?.email ? "info" : "warn"}`} title={f?.email || "No email on file — add it in People"}>{f && f.name !== f.id ? `${f.name} (${id})` : id}<button className="x" aria-label="Remove" onClick={() => saveCc(ccIds.filter((x) => x !== id), ccEmails)}>×</button></span>; })}
+                {ccEmails.map((e) => <span key={e} className="pill light">{e}<button className="x" aria-label="Remove" onClick={() => saveCc(ccIds, ccEmails.filter((x) => x !== e))}>×</button></span>)}
+                <SearchSelect value="" onChange={(v) => { if (v && !ccIds.includes(v)) saveCc([...ccIds, v], ccEmails); }} width={260} placeholder="Add a faculty member…" ariaLabel="Add to the copy list" options={(res.data?.faculty ?? live?.faculty ?? []).filter((f) => !ccIds.includes(f.id)).map((f) => ({ value: f.id, label: f.name && f.name !== f.id ? `${f.name} (${f.id})` : f.id, sub: f.email || "no email on file" }))} />
+                <input type="text" placeholder="or an email address, then Enter" style={{ width: 240 }} onKeyDown={(e) => { if (e.key === "Enter") { const v = (e.target as HTMLInputElement).value.trim().toLowerCase(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && !ccEmails.includes(v)) { saveCc(ccIds, [...ccEmails, v]); (e.target as HTMLInputElement).value = ""; } } }} />
+              </div>
+              <div style={{ marginTop: 6 }}><input type="text" placeholder="Extra addresses for this publish only (comma-separated, not saved)" value={ccExtra} onChange={(e) => setCcExtra(e.target.value)} /></div>
+            </div>
             {bigChange && <div className="notice warn small"><b>Large change:</b> {res.summary!.changes} changes touch {res.summary!.affectedFaculty} faculty — a big share of the timetable. Double-check this is the right file before publishing.</div>}
             {!confirming
               ? <div className="row"><button className="btn primary" disabled={!!busy} onClick={() => setConfirming(true)}>{res.isFirstPublish ? "Publish version 1" : "Publish changes"}</button><span className="muted small">Goes live at once. Any version can be rolled back later.</span></div>

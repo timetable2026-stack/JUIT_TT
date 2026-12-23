@@ -5,7 +5,7 @@ import { changesByFaculty, diffDatasets, slimForStorage, summarize } from "./dif
 import { sendBatch, type Attachment, type Outgoing } from "./email";
 import { buildExport } from "./exportGrid";
 import { writeXlsx } from "./xlsxWriter";
-import { changeEmail, firstPublishEmail } from "./format";
+import { allChangesEmail, changeEmail, firstPublishEmail } from "./format";
 import { siteConfig } from "./site";
 import { DEFAULT_SPACE, siteUrlFor, type Space } from "./space";
 import { getStore } from "./store";
@@ -13,10 +13,10 @@ import type { Dataset, Version } from "./types";
 
 export interface PublishResult {
   version: Version;
-  emails: { sent: number; failed: number; skipped: number; recipients: number };
+  emails: { sent: number; failed: number; skipped: number; recipients: number; cc: number };
 }
 
-export async function publishDataset(opts: { data: Dataset; note?: string; fileName?: string; issues: Version["issues"]; existingDraftId?: number; sendEmail: boolean; space?: Space }): Promise<PublishResult> {
+export async function publishDataset(opts: { data: Dataset; note?: string; fileName?: string; issues: Version["issues"]; existingDraftId?: number; sendEmail: boolean; space?: Space; extraCc?: string[] }): Promise<PublishResult> {
   const space = opts.space ?? DEFAULT_SPACE;
   const store = getStore(space);
   const site = { ...siteConfig(), url: siteUrlFor(space) };
@@ -58,8 +58,24 @@ export async function publishDataset(opts: { data: Dataset; note?: string; fileN
       }
     }
   }
+  // ---- Copy list: one email with every change (not just their own) + the complete faculty workbook
+  let ccCount = 0;
+  if (opts.sendEmail) {
+    const settings = await store.getSettings();
+    const ccTargets = new Map<string, { facultyId: string; email: string; name: string }>();
+    for (const id of settings.ccFacultyIds ?? []) { const f = facById.get(id); if (f?.email) ccTargets.set(f.email.toLowerCase(), { facultyId: f.id, email: f.email, name: f.name && f.name !== f.id ? f.name : f.id }); }
+    for (const e of [...(settings.ccEmails ?? []), ...(opts.extraCc ?? [])]) { const email = String(e).trim(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !ccTargets.has(email.toLowerCase())) { const f = opts.data.faculty.find((x) => x.email?.toLowerCase() === email.toLowerCase()); ccTargets.set(email.toLowerCase(), { facultyId: f?.id ?? "CC", email, name: f && f.name !== f.id ? f.name : "" }); } }
+    if (ccTargets.size && (!live || changes.length)) {
+      const all = buildExport(opts.data, { kind: "faculty", id: "all" }, version.id);
+      const attachments: Attachment[] = [{ filename: all.fileName, content: await writeXlsx(all.workbook, JSZip) }];
+      for (const to of ccTargets.values()) {
+        items.push({ to, content: allChangesEmail({ data: opts.data, changes, recipientName: to.name, siteUrl: site.url, department: site.department, institute: site.institute, note: opts.note, versionId: version.id, firstPublish: !live }), attachments });
+        ccCount++;
+      }
+    }
+  }
   const log = await sendBatch("publish", version.id, items);
   await store.addEmailLog(log);
   const count = (s: string) => log.filter((l) => l.status === s).length;
-  return { version, emails: { sent: count("sent"), failed: count("failed"), skipped: count("skipped"), recipients: items.length } };
+  return { version, emails: { sent: count("sent"), failed: count("failed"), skipped: count("skipped"), recipients: items.length - ccCount, cc: ccCount } };
 }

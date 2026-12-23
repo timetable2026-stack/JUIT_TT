@@ -3,6 +3,7 @@
 import { isAdmin } from "@/lib/auth";
 import { sendDailyReminders } from "@/lib/runReminders";
 import { SPACES } from "@/lib/space";
+import { mailboxConfigured, syncMailbox } from "@/lib/mailbox";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,8 +32,10 @@ async function run(req: Request) {
       spaces.push({ space: space.id || "default", portal: space.portal || "/", error: String(e?.message ?? e) });
     }
   }
+  const mail: any[] = [];
+  if (mailboxConfigured()) for (const space of SPACES) { try { const r = await syncMailbox(space); mail.push({ space: space.id || "default", added: r.added, scanned: r.scanned, error: r.error }); } catch (e: any) { mail.push({ space: space.id || "default", error: String(e?.message ?? e) }); } }
   const first = spaces[0] as any;
-  return Response.json({ ok: true, ...first, spaces });
+  return Response.json({ ok: true, ...first, spaces, mail });
 }
 
 export const GET = run;

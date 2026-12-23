@@ -97,13 +97,13 @@ export function changeEmail(opts: { data: Dataset; faculty: Faculty; changes: Ch
     <p style="margin:0 0 14px;line-height:1.55">The university timetable has been revised. ${n === 1 ? "One change affects your classes" : `${n} changes affect your classes`}:</p>
     <ol style="margin:0 0 16px;padding-left:22px;line-height:1.6">${changes.map((c) => `<li style="margin:4px 0">${esc(c.text)}</li>`).join("")}</ol>
     ${opts.note ? note(opts.note) : ""}
-    <p style="margin:0 0 6px">${button(link, "View changes and mark as seen")}</p>${linkLine(link)}
+    <p style="margin:0 0 6px">${button(link, "View the changes")}</p>${linkLine(link)}
     <p style="margin:0 0 14px;line-height:1.55;font-size:14px;color:#5b6573">📎 Your updated timetable is attached as an Excel file in the TTC layout.</p>
     <h3 style="margin:22px 0 8px;font-size:15px;color:${NAVY}">Your updated week</h3>
     ${weekTableHtml(data, mine)}
-    <p style="margin:18px 0 0;line-height:1.55">Please press <i>Mark as seen</i> on the page so the TTC knows the change reached you. If a change creates a clash for you, reply to this email.</p>`;
+    <p style="margin:18px 0 0;line-height:1.55">Opening your timetable on the portal is recorded as “seen”, so the TTC knows the change reached you. If a change creates a clash for you, reply to this email.</p>`;
   const html = shell({ department, institute: opts.institute, preheader: changes[0]?.text, body, footer: `Timetable version ${versionId}. Only changes that affect your own classes are emailed to you.` });
-  const text = `Dear ${salute(faculty)},\n\nThe university timetable has been revised. ${n} change(s) affect your classes:\n${changes.map((c, i) => `  ${i + 1}. ${c.text}`).join("\n")}\n${opts.note ? `\nNote from the TTC: ${opts.note}\n` : ""}\nView changes and mark as seen: ${link}\n\nTimetable version ${versionId}.`;
+  const text = `Dear ${salute(faculty)},\n\nThe university timetable has been revised. ${n} change(s) affect your classes:\n${changes.map((c, i) => `  ${i + 1}. ${c.text}`).join("\n")}\n${opts.note ? `\nNote from the TTC: ${opts.note}\n` : ""}\nView the changes: ${link}\n\nTimetable version ${versionId}.`;
   return { subject, html, text };
 }
 
@@ -117,6 +117,34 @@ export function announcementEmail(opts: { title: string; body: string; faculty: 
     <p style="margin:0 0 6px">${button(link, "Open the timetable portal")}</p>${linkLine(link)}`;
   const html = shell({ department: opts.department, institute: opts.institute, preheader: opts.body.slice(0, 120), body, footer: `Sent to faculty by the Time Table Committee. Reply to this email to reach the TTC.` });
   return { subject: `Timetable notice: ${opts.title}`, html, text: `${opts.title}\n\n${opts.body}\n\nOpen the portal: ${link}` };
+}
+
+// ---------- 4. All changes of a publish, for the CC list (HODs, coordinators, the TTC itself)
+export function allChangesEmail(opts: { data: Dataset; changes: Change[]; recipientName?: string; siteUrl: string; department: string; institute?: string; note?: string; versionId: number; firstPublish: boolean }): EmailContent {
+  const { data, changes, versionId } = opts;
+  const fac = new Map(data.faculty.map((f) => [f.id, f]));
+  const who = (id: string) => { const f = fac.get(id); return f && f.name !== f.id ? `${f.name} (${id})` : id; };
+  const byFaculty = new Map<string, Change[]>();
+  for (const c of changes) for (const id of c.affectedFacultyIds) byFaculty.set(id, [...(byFaculty.get(id) ?? []), c]);
+  const groups = [...byFaculty].sort((a, b) => who(a[0]).localeCompare(who(b[0])));
+  const portal = opts.siteUrl.replace(/\/$/, "") + "/";
+  const n = changes.length;
+  const subject = opts.firstPublish ? `Timetable published (version ${versionId}) — full copy` : `All timetable changes in version ${versionId}: ${n} change${n === 1 ? "" : "s"}, ${byFaculty.size} faculty`;
+  const intro = opts.firstPublish
+    ? `The semester timetable has been published to all faculty (version ${versionId}: ${data.slots.length} classes, ${data.faculty.length} faculty). You are on the TTC copy list, so the complete faculty timetable is attached.`
+    : `The timetable was revised (version ${versionId}). You are on the TTC copy list, so every change is listed here — not only your own — and the complete updated faculty timetable is attached.`;
+  const body = `
+    <h2 style="margin:0 0 6px;font-size:20px">Dear ${esc(opts.recipientName || "Colleague")},</h2>
+    <p style="margin:0 0 14px;line-height:1.55">${intro}</p>
+    ${opts.note ? note(opts.note) : ""}
+    ${n ? `<h3 style="margin:18px 0 8px;font-size:15px;color:${NAVY}">All ${n} change${n === 1 ? "" : "s"}, by faculty</h3>` +
+      groups.map(([id, cs]) => `<div style="margin:0 0 12px"><div style="font-weight:bold;margin:0 0 4px">${esc(who(id))} <span style="color:#6b7684;font-weight:normal">· ${cs.length}</span></div><ol style="margin:0;padding-left:22px;line-height:1.55">${cs.map((c) => `<li style="margin:3px 0">${esc(c.text)}</li>`).join("")}</ol></div>`).join("")
+      : `<p style="margin:0 0 14px;color:#6b7684">No individual class changes in this version.</p>`}
+    <p style="margin:18px 0 6px">${button(portal, "Open the timetable portal")}</p>${linkLine(portal)}
+    <p style="margin:14px 0 0;line-height:1.55;font-size:14px;color:#5b6573">📎 Attached: the complete faculty timetable (every faculty member, TTC layout) for version ${versionId}.</p>`;
+  const html = shell({ department: opts.department, institute: opts.institute, preheader: n ? changes[0].text : "Timetable published", body, footer: `Copy sent to the TTC's copy list. Each affected faculty member receives their own changes separately.` });
+  const text = `Dear ${opts.recipientName || "Colleague"},\n\n${intro}\n${opts.note ? `\nNote from the TTC: ${opts.note}\n` : ""}\n${groups.map(([id, cs]) => `${who(id)} (${cs.length})\n${cs.map((c) => `  - ${c.text}`).join("\n")}`).join("\n\n")}\n\nOpen the portal: ${portal}`;
+  return { subject, html, text };
 }
 
 // ---------- ICS calendar feed: one weekly recurring event per slot, bounded by the semester dates.

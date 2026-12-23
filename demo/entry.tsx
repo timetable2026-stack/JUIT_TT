@@ -30,7 +30,13 @@ const ADMIN_PW = "admin";
 const TERM = { start: "2027-01-04", end: "2027-06-04", year: "2026-27" };
 const hasXLSX = () => typeof XLSX !== "undefined" && !!XLSX?.utils;
 
-interface Db { versions: Version[]; acks: Ack[]; announcements: Announcement[]; emailLog: EmailLogEntry[]; prefs: Prefs[]; settings: Partial<Settings>; admin: boolean }
+interface Db { versions: Version[]; acks: Ack[]; announcements: Announcement[]; emailLog: EmailLogEntry[]; prefs: Prefs[]; settings: Partial<Settings>; admin: boolean; requests?: MailRequest[] }
+const SAMPLE_MAIL = (): MailRequest[] => { const d = (h: number) => new Date(Date.now() - h * 3600000).toISOString(); return [
+  { id: 1, messageId: "<m1@demo>", threadKey: "<m1@demo>", direction: "in", fromEmail: "gaurav.negi@juitsolan.in", fromName: "Gaurav Negi", toEmails: "timetable2026@juitsolan.in", facultyId: "GVN", subject: "Request: shift Tuesday P3 lab", receivedAt: d(5), body: "Dear TTC,\n\nPlease shift my Tuesday P3 class of 18B11CI411 from CR13 to CCLAB — the students need the systems for that session.\n\nRegards,\nGaurav Negi (GVN)", status: "pending", tags: ["GVN", "18B11CI411", "CR13", "CCLAB", "Tue"], mailbox: "INBOX", uid: 101 },
+  { id: 2, messageId: "<m2@demo>", threadKey: "<m2@demo>", direction: "in", fromEmail: "hod.cse@juitsolan.in", fromName: "HOD CSE", toEmails: "timetable2026@juitsolan.in", subject: "Clash for Year 2 on Thursday", receivedAt: d(30), body: "Two Year 2 sections have a tutorial and a lab in LT7 at the same time on Thursday P5. Kindly resolve before next week.", status: "pending", tags: ["LT7", "Thu"], mailbox: "INBOX", uid: 100 },
+  { id: 3, messageId: "<m3@demo>", threadKey: "<m3@demo>", direction: "in", fromEmail: "ask@juitsolan.in", fromName: "A S Kumar", toEmails: "timetable2026@juitsolan.in", facultyId: "ASK", subject: "Re: Timetable change: 1 class updated", receivedAt: d(70), body: "Noted, thank you. The Friday change is fine with me.", status: "done", doneAt: d(60), doneNote: "No action needed", doneVersionId: 1, tags: ["Fri"], mailbox: "INBOX", uid: 99 },
+  { id: 4, messageId: "<m4@demo>", threadKey: "<m2@demo>", direction: "out", fromEmail: "timetable2026@juitsolan.in", fromName: "JUIT Time Table Committee", toEmails: "hod.cse@juitsolan.in", subject: "Re: Clash for Year 2 on Thursday", receivedAt: d(20), body: "Thank you, we are moving the tutorial to P6; the revised timetable goes out tomorrow.", status: "reply", tags: [], mailbox: "Sent", uid: 7 },
+]; };
 const load = (): Db => { try { const d = JSON.parse(localStorage.getItem(DB_KEY) || "") as Db; d.prefs ??= []; d.settings ??= {}; return d; } catch { return { versions: [], acks: [], announcements: [], emailLog: [], prefs: [], settings: {}, admin: false }; } };
 const save = (db: Db) => localStorage.setItem(DB_KEY, JSON.stringify(db));
 const nextId = (xs: { id: number }[]) => xs.reduce((m, x) => Math.max(m, x.id), 0) + 1;
@@ -205,6 +211,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (path === "/api/admin/reminders") {
       if (body.action === "settings") { const { action, ...patch } = body; db.settings = { ...settingsOf(db), ...patch }; save(db); return json({ ok: true, settings: settingsOf(db) }); }
       if (body.action === "send") { const plan = planReminders(db, (window as any).__previewDate ? new Date(`${(window as any).__previewDate}T06:00:00+05:30`) : new Date()); let id = nextId(db.emailLog); for (const r of plan.recipients) db.emailLog.push({ id: id++, createdAt: new Date().toISOString(), kind: "daily", refId: Number(plan.date.replace(/-/g, "")), recipient: r.email || "(no address)", facultyId: r.id, subject: r.subject, status: "skipped", error: r.email ? "Preview: no email is sent from the browser demo" : "No email address on file" }); save(db); return json({ ok: true, skip: plan.skip, planned: plan.recipients.length, sent: 0, failed: 0, skipped: plan.recipients.length }); }
+    }
+    if (path === "/api/admin/requests") {
+      db.requests ??= SAMPLE_MAIL();
+      if (body.action === "status") { const r = db.requests.find((x) => x.id === body.id); if (r) { r.status = body.status; r.doneAt = body.status === "pending" ? undefined : new Date().toISOString(); r.doneNote = body.note || undefined; r.doneVersionId = livePublished(db)?.id; } save(db); return json({ ok: true }); }
+      if (body.action === "assign") { const r = db.requests.find((x) => x.id === body.id); if (r) r.facultyId = body.facultyId || undefined; save(db); return json({ ok: true }); }
+      if (body.action === "sync") return json({ ok: true, added: 0, scanned: 0, at: new Date().toISOString() });
+      const live = livePublished(db);
+      return json({ ok: true, configured: true, account: "timetable2026@juitsolan.in (preview sample)", sync: { at: new Date(Date.now() - 120000).toISOString(), added: 2 }, requests: db.requests, liveVersionId: live?.id ?? null, faculty: live?.data.faculty.map((f) => ({ id: f.id, name: f.name, email: f.email })) ?? [] });
     }
     if (path === "/api/admin/stats") { const live = livePublished(db); if (!live) return json({ error: "Nothing published yet" }, 404); return json(computeStats(live.data, live.id, live.publishedAt)); }
     if (path === "/api/admin/versions") { const id = Number(u.searchParams.get("id")); return json(db.versions.find((v) => v.id === id) ?? { error: "Not found" }); }

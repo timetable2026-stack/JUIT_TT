@@ -15,7 +15,7 @@ async function handlePOST(req: Request) {
   const draftId = Number(body.draftId);
   const draft = draftId ? await getStore(spaceOf(req)).getVersion(draftId) : null;
   if (!draft || draft.status !== "draft") return Response.json({ error: "Draft not found (upload the file again)." }, { status: 404 });
-  const result = await publishDataset({ space: spaceOf(req), data: draft.data, note: body.note ? String(body.note).slice(0, 500) : undefined, fileName: draft.fileName, issues: draft.issues, existingDraftId: draft.id, sendEmail: body.sendEmail !== false });
+  const result = await publishDataset({ space: spaceOf(req), data: draft.data, note: body.note ? String(body.note).slice(0, 500) : undefined, fileName: draft.fileName, issues: draft.issues, existingDraftId: draft.id, sendEmail: body.sendEmail !== false, extraCc: Array.isArray(body.cc) ? body.cc.map(String).slice(0, 50) : [] });
   invalidatePublicPayload(spaceOf(req)); revalidatePath(spaceOf(req).portal || "/"); revalidatePath("/sitemap.xml");
   return Response.json({ ok: true, versionId: result.version.id, summary: result.version.summary, emails: result.emails });
 }
