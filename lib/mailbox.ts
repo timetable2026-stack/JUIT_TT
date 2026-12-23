@@ -70,8 +70,11 @@ export async function syncMailbox(space: Space = DEFAULT_SPACE): Promise<SyncRes
   const at = new Date().toISOString();
   if (!cfg.configured) return { added: 0, scanned: 0, ...cursor, at, error: "Mailbox not configured (set SMTP_USER + SMTP_PASS, or IMAP_USER + IMAP_PASS)." };
 
-  const [{ ImapFlow }, { simpleParser }] = await Promise.all([import("imapflow"), import("mailparser")]);
-  const client = new ImapFlow({ host: cfg.host, port: cfg.port, secure: true, auth: { user: cfg.user!, pass: cfg.pass! }, logger: false });
+  const imap: any = await import("imapflow");
+  const mp: any = await import("mailparser");
+  const simpleParser = mp.simpleParser ?? mp.default?.simpleParser;
+  const ImapFlow = imap.ImapFlow ?? imap.default?.ImapFlow;
+  const client: any = new ImapFlow({ host: cfg.host, port: cfg.port, secure: true, auth: { user: cfg.user!, pass: cfg.pass! }, logger: false });
   const live = (await store.getPublished())?.data ?? null;
   const faculty = live?.faculty ?? [];
   const self = cfg.user!.toLowerCase();
@@ -82,10 +85,10 @@ export async function syncMailbox(space: Space = DEFAULT_SPACE): Promise<SyncRes
   const readBox = async (path: string, mailbox: "INBOX" | "Sent", last: number): Promise<number> => {
     const lock = await client.getMailboxLock(path);
     try {
-      let uids: number[] = last > 0
+      const found: any = last > 0
         ? await client.search({ uid: `${last + 1}:*` }, { uid: true })
         : await client.search({ since: new Date(Date.now() - FIRST_SYNC_DAYS * 86400000) }, { uid: true });
-      uids = (uids || []).filter((u) => u > last).sort((a, b) => a - b).slice(0, MAX_PER_SYNC);
+      const uids: number[] = (Array.isArray(found) ? found : []).filter((u: number) => u > last).sort((a: number, b: number) => a - b).slice(0, MAX_PER_SYNC);
       let high = last;
       for (const uid of uids) {
         const msg: any = await client.fetchOne(String(uid), { source: true }, { uid: true });
@@ -114,7 +117,7 @@ export async function syncMailbox(space: Space = DEFAULT_SPACE): Promise<SyncRes
   try {
     await client.connect();
     next.inboxUid = await readBox("INBOX", "INBOX", cursor.inboxUid);
-    const boxes: any[] = await client.list();
+    const boxes: any[] = (await client.list()) ?? [];
     const sent = boxes.find((b) => b.specialUse === "\\Sent")?.path ?? boxes.find((b) => /sent/i.test(b.path))?.path;
     if (sent) next.sentUid = await readBox(sent, "Sent", cursor.sentUid);
     await client.logout().catch(() => {});
