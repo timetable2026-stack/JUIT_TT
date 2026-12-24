@@ -13,7 +13,7 @@ import { gridToSheets, looksLikeGrid, mergeFacultyDetails } from "../lib/grid";
 import { buildExport, type ExportKind } from "../lib/exportGrid";
 import { buildStudentsWorkbook, listBatches, parseStudentsWorkbook } from "../lib/students";
 import { DeptPanel } from "../components/DeptPanel";
-import { deptDataset, panelByDept, panelByPath } from "../lib/dept";
+import { deptDataset, panelByDept } from "../lib/dept";
 import type { Student } from "../lib/types";
 import { writeXlsx } from "../lib/xlsxWriter";
 import { computeStats, statsToSheets } from "../lib/stats";
@@ -326,7 +326,7 @@ function App() {
   return (
     <>
       <DemoBar onChange={() => setKey((k) => k + 1)} />
-      {hash === "#admin" ? <Admin key={"a" + key} /> : hash === "#hodcse" ? <DeptPanel key={"h" + key} panel={panelByPath("hodcse")!} initial={null} /> : <><SplashScreen /><Portal key={"p" + key} /></>}
+      {hash === "#admin" ? <Admin key={"a" + key} /> : hash === "#hodcse" ? <DeptPanel key={"h" + key} path="hodcse" initial={null} /> : <><SplashScreen /><Portal key={"p" + key} /></>}
     </>
   );
 }

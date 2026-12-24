@@ -2,7 +2,7 @@
 // Department head's view: the whole department's timetable, its statistics, and
 // one-click Excel downloads (one faculty member, or every faculty member in one file).
 import { useEffect, useMemo, useState } from "react";
-import type { DeptPanel as Panel } from "@/lib/dept";
+import { panelByPath, type DeptPanel as Panel } from "@/lib/dept";
 import type { Dataset, PublicPayload, Slot } from "@/lib/types";
 import { DAYS } from "@/lib/types";
 import { slotBatches } from "@/lib/exportGrid";
@@ -11,7 +11,9 @@ import { Statistics } from "./Statistics";
 import { ThemeToggle } from "./ThemeToggle";
 import { SlotModal, SpaceCtx, TimetableGrid, facultyName, fmtDate, subjectTitle } from "./shared";
 
-export function DeptPanel({ panel, initial }: { panel: Panel; initial: PublicPayload | null }) {
+export function DeptPanel({ path, initial }: { path: string; initial: PublicPayload | null }) {
+  const panel = panelByPath(path);
+  if (!panel) return <div className="container"><div className="card empty"><h2>Unknown department</h2></div></div>;
   return <SpaceCtx.Provider value={{ base: "", admin: "/admin" }}><Inner panel={panel} initial={initial} /></SpaceCtx.Provider>;
 }
 
