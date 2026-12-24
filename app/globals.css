@@ -367,3 +367,28 @@ table.heat th { text-align: center; }
 .batch input { margin: 0; }
 .batch span { margin-left: auto; }
 .btn.disabled { opacity: .55; cursor: not-allowed; }
+
+/* Static (indexable) timetable pages and the browse index */
+.seo-page { padding-top: 20px; padding-bottom: 40px; }
+.seo-page h1 { font-size: 24px; margin: 6px 0 4px; }
+.seo-page .lead { font-size: 15px; line-height: 1.55; margin: 0 0 6px; }
+.crumbs { font-size: 13px; color: var(--muted); }
+.crumbs a { color: var(--navy); text-decoration: none; }
+.tt.static th.day { background: var(--soft); font-weight: 800; color: var(--muted); text-align: center; vertical-align: middle; }
+.tt.static .cell { cursor: default; }
+.tt.static .cell a { color: inherit; text-decoration: none; }
+.tt.static .cell a:hover { text-decoration: underline; }
+.related { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 20px 0; }
+.related h2 { font-size: 15px; margin: 0 0 6px; }
+.related ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; }
+.related a { color: var(--navy); }
+.browse { margin: 28px 0 10px; }
+.browse h2, .faq h2 { font-size: 18px; margin: 0 0 4px; }
+.browse details, .faq details { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); padding: 8px 12px; margin-top: 8px; }
+.browse summary, .faq summary { cursor: pointer; }
+.browse-list { columns: 3; column-gap: 24px; margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; }
+.browse-list a { color: var(--navy); }
+.faq { margin: 10px 0 40px; }
+.faq p { margin: 6px 0 2px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 700px) { .browse-list { columns: 1; } }

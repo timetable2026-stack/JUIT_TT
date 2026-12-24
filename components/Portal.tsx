@@ -42,6 +42,11 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
     if (params.get("alerts")) setTab("alerts");
     else if (params.get("reminders")) setTab("today");
     else { try { const t = localStorage.getItem(TAB_KEY) as Tab | null; if (t && TABS.some(([k]) => k === t)) setTab(t); } catch {} }
+    // Deep links from the static pages and search results: #section=26BT01, #faculty=GVN, #room=CR05, #course=CODE, or just #rooms.
+    const h = decodeURIComponent(location.hash.slice(1));
+    const m = h.match(/^(section|room|faculty|course)=(.+)$/);
+    if (m) setTimeout(() => go(m[1] as any, m[2]), 0);
+    else if (TABS.some(([k]) => k === h)) setTab(h as Tab);
     const t = setInterval(() => setTick((x) => x + 1), 30000);
     const refresh = setInterval(load, 5 * 60000);
     return () => { clearInterval(t); clearInterval(refresh); };
