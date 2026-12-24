@@ -1,11 +1,23 @@
 // Student lists by batch. The TTC uploads the mentor-details workbook (one sheet per
 // year: S.No · Batch · Enrollment No · Name · Email) from the admin page; everyone can
 // then pick batches on the portal and download them as Excel.
+import defaultList from "../data/students-default.json";
 import { STYLES } from "./exportGrid";
 import type { Student } from "./types";
 import type { Row, Workbook } from "./xlsxWriter";
 
 export interface BatchInfo { year: string; batch: string; students: number }
+
+/** The list shipped with the site (data/students-default.json), used until the TTC uploads a newer one. */
+const DEFAULT = defaultList as { source: string; updated: string; rows: [string, string, string, string, string][] };
+export const DEFAULT_STUDENTS: Student[] = DEFAULT.rows.map(([year, batch, enrollment, name, email]) => ({ year, batch, enrollment, name, email }));
+export const DEFAULT_STUDENTS_UPDATED = DEFAULT.updated;
+
+/** What the site should serve: the uploaded list if there is one, else the built-in one. */
+export async function currentStudents(read: () => Promise<{ rows: Student[]; updatedAt: string | null }>): Promise<{ rows: Student[]; updatedAt: string | null; builtIn: boolean }> {
+  try { const r = await read(); if (r.rows.length) return { ...r, builtIn: false }; } catch {}
+  return { rows: DEFAULT_STUDENTS, updatedAt: DEFAULT_STUDENTS_UPDATED, builtIn: true };
+}
 const YEAR_ORDER = ["first year", "second year", "third year", "fourth year", "pg", "m.tech", "phd"];
 const yearRank = (y: string) => { const i = YEAR_ORDER.findIndex((k) => y.toLowerCase().includes(k)); return i < 0 ? 50 : i; };
 const byBatch = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });

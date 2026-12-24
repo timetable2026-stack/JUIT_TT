@@ -498,7 +498,7 @@ function StudentsAdmin() {
       <p className="muted small">Upload the student workbook (one sheet per year with S.No, Batch, Enrollment No, Name, Email — the mentor-details format). It replaces the previous list. Everyone can then pick batches on the portal's <b>Students</b> tab and download them.</p>
       <div className="row" style={{ gap: 10, flexWrap: "wrap", marginTop: 8 }}>
         <label className="btn sm primary" style={{ cursor: busy ? "wait" : "pointer" }}>{busy ? "Uploading…" : "Upload workbook (.xlsx)"}<input type="file" accept=".xlsx" style={{ display: "none" }} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} /></label>
-        <span className="muted small">{info?.ok && info.total ? `${info.total} students · ${info.batches.length} batches · updated ${fmtDate(info.updatedAt)}` : info?.error ? info.error : "No list uploaded yet."}</span>
+        <span className="muted small">{info?.ok && info.total ? `${info.total} students · ${info.batches.length} batches · ${info.builtIn ? `built-in list as of ${info.updatedAt} (upload a workbook to replace it)` : `uploaded ${fmtDate(info.updatedAt)}`}` : info?.error ? info.error : "No list yet."}</span>
       </div>
       {msg && <div className="notice small" style={{ marginTop: 8 }}>{msg}</div>}
     </div>

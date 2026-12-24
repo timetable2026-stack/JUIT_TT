@@ -1,6 +1,6 @@
 // Public: student lists by batch. GET /api/students → batches with counts;
 // GET /api/students?batches=26BT01,26BT02 → Excel workbook of those batches.
-import { buildStudentsWorkbook, listBatches } from "@/lib/students";
+import { buildStudentsWorkbook, currentStudents, listBatches } from "@/lib/students";
 import { getStore } from "@/lib/store";
 import { writeXlsx } from "@/lib/xlsxWriter";
 
@@ -9,11 +9,9 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  let data: { rows: any[]; updatedAt: string | null };
-  try { data = await getStore().listStudents(); }
-  catch (e: any) { const msg = String(e?.message ?? e); return Response.json({ ok: false, error: `Student lists are temporarily unavailable: ${msg}`, batches: [] }, { status: 200 }); }
+  const data = await currentStudents(() => getStore().listStudents());
   const param = url.searchParams.get("batches");
-  if (!param) return Response.json({ ok: true, updatedAt: data.updatedAt, total: data.rows.length, batches: listBatches(data.rows) }, { headers: { "Cache-Control": "no-store" } });
+  if (!param) return Response.json({ ok: true, updatedAt: data.updatedAt, builtIn: data.builtIn, total: data.rows.length, batches: listBatches(data.rows) }, { headers: { "Cache-Control": "no-store" } });
   const known = new Set(listBatches(data.rows).map((b) => b.batch));
   const batches = [...new Set(param.split(",").map((s) => s.trim()).filter((b) => known.has(b)))];
   if (!batches.length) return new Response("No known batch selected", { status: 400 });

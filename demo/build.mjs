@@ -9,6 +9,8 @@ const result = await esbuild.build({
   minify: true, legalComments: "none",
   nodePaths: ["/opt/npm-tools/node_modules"],
   alias: { "@": root },
+  // The preview never carries the real student list; the shim serves a small made-up one.
+  plugins: [{ name: "no-student-data", setup(b) { b.onResolve({ filter: /students-default\.json$/ }, () => ({ path: path.join(root, "demo", "students-empty.json") })); } }],
   define: { "process.env.NODE_ENV": '"production"' },
   loader: { ".json": "json" },
 });

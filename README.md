@@ -159,7 +159,7 @@ Admin → People → **Student lists by batch** → upload the
 student workbook (one sheet per year: S.No, Batch, Enrollment No, Name, Email; the mentor-details format).
 It replaces the previous list and is shared by every copy of the site (stored as one document in the settings table; no extra SQL needed). On the portal's **Students** tab
 anyone can tick batches (filter, select all per year) and download one Excel file: a combined sheet plus
-one sheet per batch. The list lives only in the database, never in this repository.
+one sheet per batch. A built-in list (`data/students-default.json`, from the Jul–Dec 2026 mentor details) is served until a workbook is uploaded; to refresh the built-in list, regenerate that JSON (year, batch, enrollment, name, email per row) and commit it.
 
 ## 3. Run locally
 
