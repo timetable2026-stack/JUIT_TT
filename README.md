@@ -153,6 +153,14 @@ faculty timetable attached. It is saved in settings; extra addresses can be adde
 that person as seen, with the time of the visit; the Alerts tab and "Who has seen it" show the stamp.
 There is no button to press.
 
+## 2f. Student lists by batch
+
+Run `supabase/schema_students.sql` once. Then Admin → People → **Student lists by batch** → upload the
+student workbook (one sheet per year: S.No, Batch, Enrollment No, Name, Email; the mentor-details format).
+It replaces the previous list and is shared by every copy of the site. On the portal's **Students** tab
+anyone can tick batches (filter, select all per year) and download one Excel file: a combined sheet plus
+one sheet per batch. The list lives only in the database, never in this repository.
+
 ## 3. Run locally
 
 ```bash

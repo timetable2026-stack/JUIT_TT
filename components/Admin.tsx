@@ -73,7 +73,7 @@ function AdminInner({ spaceLabel }: { spaceLabel?: string }) {
           {section === "announce" && <Announce live={live} anns={status.announcements ?? []} onDone={reload} />}
           {section === "versions" && <Versions versions={status.versions ?? []} onDone={reload} />}
           {section === "reach" && <Reach versions={status.versions ?? []} acks={status.acks ?? []} onDone={reload} />}
-          {section === "people" && <People live={live} acks={status.acks ?? []} prefs={status.prefs ?? []} />}
+          {section === "people" && <><People live={live} acks={status.acks ?? []} prefs={status.prefs ?? []} /><StudentsAdmin /></>}
           {section === "email" && <EmailLog log={status.emailLog ?? []} />}
           {section === "settings" && <Setup status={status} />}
         </main>
@@ -482,6 +482,29 @@ function Reach({ versions, acks, onDone }: { versions: VersionRow[]; acks: Ack[]
 }
 
 // ---------------------------------------------------------------- People
+function StudentsAdmin() {
+  const { base } = useSpace();
+  const [info, setInfo] = useState<any>(null); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
+  const load = () => fetch(`${base}/api/students`).then((r) => r.json()).then(setInfo).catch(() => {});
+  useEffect(() => { load(); }, []);
+  const upload = async (file: File) => {
+    setBusy(true); setMsg(null);
+    try { const fd = new FormData(); fd.append("file", file); const r = await fetch(`${base}/api/admin/students`, { method: "POST", body: fd }); const j = await r.json(); if (!r.ok) throw new Error(j.error); setMsg(`Uploaded: ${j.students} students in ${j.batches} batches (${j.sheets.map((x: any) => `${x.name}: ${x.rows}`).join(", ")})${j.problems?.length ? ` · ${j.problems.length} note(s): ${j.problems.slice(0, 3).join("; ")}` : ""}`); load(); }
+    catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card">
+      <h2>Student lists by batch</h2>
+      <p className="muted small">Upload the student workbook (one sheet per year with S.No, Batch, Enrollment No, Name, Email — the mentor-details format). It replaces the previous list. Everyone can then pick batches on the portal's <b>Students</b> tab and download them.</p>
+      <div className="row" style={{ gap: 10, flexWrap: "wrap", marginTop: 8 }}>
+        <label className="btn sm primary" style={{ cursor: busy ? "wait" : "pointer" }}>{busy ? "Uploading…" : "Upload workbook (.xlsx)"}<input type="file" accept=".xlsx" style={{ display: "none" }} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} /></label>
+        <span className="muted small">{info?.ok && info.total ? `${info.total} students · ${info.batches.length} batches · updated ${fmtDate(info.updatedAt)}` : info?.error ? info.error : "No list uploaded yet."}</span>
+      </div>
+      {msg && <div className="notice small" style={{ marginTop: 8 }}>{msg}</div>}
+    </div>
+  );
+}
+
 function People({ live, acks, prefs }: { live: VersionRow | null; acks: Ack[]; prefs: Prefs[] }) {
   const { base } = useSpace();
   const [q, setQ] = useState("");

@@ -359,3 +359,11 @@ table.heat th { text-align: center; }
 .person { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; background: var(--card); }
 .linkish { border: 0; background: var(--soft); color: var(--navy); border-radius: 6px; padding: 2px 7px; margin: 0 4px 4px 0; font: inherit; font-size: 12px; cursor: pointer; }
 .linkish:hover { background: var(--info-bg); }
+
+/* Students by batch */
+.batch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; margin-top: 8px; }
+.batch { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; cursor: pointer; background: var(--card); user-select: none; }
+.batch.on { border-color: var(--navy); background: var(--info-bg); }
+.batch input { margin: 0; }
+.batch span { margin-left: auto; }
+.btn.disabled { opacity: .55; cursor: not-allowed; }

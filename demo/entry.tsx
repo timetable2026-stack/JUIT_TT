@@ -11,6 +11,8 @@ import { changesByFaculty, diffDatasets, summarize } from "../lib/diff";
 import { icsForFaculty } from "../lib/format";
 import { gridToSheets, looksLikeGrid, mergeFacultyDetails } from "../lib/grid";
 import { buildExport, type ExportKind } from "../lib/exportGrid";
+import { buildStudentsWorkbook, listBatches, parseStudentsWorkbook } from "../lib/students";
+import type { Student } from "../lib/types";
 import { writeXlsx } from "../lib/xlsxWriter";
 import { computeStats, statsToSheets } from "../lib/stats";
 import { STYLES } from "../lib/exportGrid";
@@ -30,7 +32,12 @@ const ADMIN_PW = "admin";
 const TERM = { start: "2027-01-04", end: "2027-06-04", year: "2026-27" };
 const hasXLSX = () => typeof XLSX !== "undefined" && !!XLSX?.utils;
 
-interface Db { versions: Version[]; acks: Ack[]; announcements: Announcement[]; emailLog: EmailLogEntry[]; prefs: Prefs[]; settings: Partial<Settings>; admin: boolean; requests?: MailRequest[] }
+interface Db { versions: Version[]; acks: Ack[]; announcements: Announcement[]; emailLog: EmailLogEntry[]; prefs: Prefs[]; settings: Partial<Settings>; admin: boolean; requests?: MailRequest[]; students?: { rows: Student[]; updatedAt: string } }
+// Preview only: a small made-up student list so the Students tab can be tried; the real list is uploaded by the TTC.
+const SAMPLE_STUDENTS = (): Student[] => { const out: Student[] = []; const spec: [string, string, string][] = [["First Year", "26BT01", "2610300"], ["First Year", "26BT02", "2610301"], ["Second Year", "25A11", "2510300"], ["Second Year", "25A12", "2510301"], ["Third Year", "24A11", "2410300"], ["Fourth Year", "A11", "2310300"]];
+  const names = ["Aarav Sharma", "Diya Verma", "Kabir Singh", "Ishita Rana", "Rohan Thakur", "Ananya Gupta", "Vivaan Mehta", "Sara Chauhan"];
+  for (const [year, batch, pre] of spec) for (let i = 1; i <= 8; i++) { const en = `${pre}${String(i).padStart(2, "0")}`; out.push({ year, batch, enrollment: en, name: names[(i - 1) % names.length].toUpperCase(), email: `${en}@example.edu` }); }
+  return out; };
 const SAMPLE_MAIL = (): MailRequest[] => { const d = (h: number) => new Date(Date.now() - h * 3600000).toISOString(); return [
   { id: 1, messageId: "<m1@demo>", threadKey: "<m1@demo>", direction: "in", fromEmail: "gaurav.negi@juitsolan.in", fromName: "Gaurav Negi", toEmails: "timetable2026@juitsolan.in", facultyId: "GVN", subject: "Request: shift Tuesday P3 lab", receivedAt: d(5), body: "Dear TTC,\n\nPlease shift my Tuesday P3 class of 18B11CI411 from CR13 to CCLAB — the students need the systems for that session.\n\nRegards,\nGaurav Negi (GVN)", status: "pending", tags: ["GVN", "18B11CI411", "CR13", "CCLAB", "Tue"], mailbox: "INBOX", uid: 101 },
   { id: 2, messageId: "<m2@demo>", threadKey: "<m2@demo>", direction: "in", fromEmail: "hod.cse@juitsolan.in", fromName: "HOD CSE", toEmails: "timetable2026@juitsolan.in", subject: "Clash for Year 2 on Thursday", receivedAt: d(30), body: "Two Year 2 sections have a tutorial and a lab in LT7 at the same time on Thursday P5. Kindly resolve before next week.", status: "pending", tags: ["LT7", "Thu"], mailbox: "INBOX", uid: 100 },
@@ -184,6 +191,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const next = { ...base, ...(typeof body.dailyReminder === "boolean" ? { dailyReminder: body.dailyReminder } : {}), ...(typeof body.changeEmails === "boolean" ? { changeEmails: body.changeEmails } : {}), updatedAt: new Date().toISOString() };
       if (i >= 0) db.prefs[i] = next; else db.prefs.push(next); save(db); return json({ ok: true, prefs: db.prefs });
     }
+    if (path === "/api/students") {
+      const rows: Student[] = db.students?.rows ?? SAMPLE_STUDENTS();
+      return json({ ok: true, updatedAt: db.students?.updatedAt ?? null, total: rows.length, batches: listBatches(rows) });
+    }
     if (path === "/api/admin/login") { if (body.password !== ADMIN_PW) return json({ error: `Incorrect password (the preview password is "${ADMIN_PW}")` }, 401); db.admin = true; save(db); return json({ ok: true }); }
     if (path === "/api/admin/logout") { db.admin = false; save(db); return json({ ok: true }); }
     if (!db.admin) return json({ admin: false }, path === "/api/admin/status" ? 200 : 401);
@@ -212,6 +223,15 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       if (body.action === "settings") { const { action, ...patch } = body; db.settings = { ...settingsOf(db), ...patch }; save(db); return json({ ok: true, settings: settingsOf(db) }); }
       if (body.action === "send") { const plan = planReminders(db, (window as any).__previewDate ? new Date(`${(window as any).__previewDate}T06:00:00+05:30`) : new Date()); let id = nextId(db.emailLog); for (const r of plan.recipients) db.emailLog.push({ id: id++, createdAt: new Date().toISOString(), kind: "daily", refId: Number(plan.date.replace(/-/g, "")), recipient: r.email || "(no address)", facultyId: r.id, subject: r.subject, status: "skipped", error: r.email ? "Preview: no email is sent from the browser demo" : "No email address on file" }); save(db); return json({ ok: true, skip: plan.skip, planned: plan.recipients.length, sent: 0, failed: 0, skipped: plan.recipients.length }); }
     }
+    if (path === "/api/admin/students") {
+      if (!hasXLSX()) return json({ error: "The spreadsheet library did not load in this preview." }, 500);
+      const file = (init!.body as FormData).get("file") as File;
+      const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const parsed = parseStudentsWorkbook(workbookToCells(XLSX, wb));
+      if (!parsed.rows.length) return json({ error: parsed.problems[0] ?? "No students found" }, 400);
+      db.students = { rows: parsed.rows, updatedAt: new Date().toISOString() }; save(db);
+      return json({ ok: true, students: parsed.rows.length, batches: listBatches(parsed.rows).length, sheets: parsed.sheets, problems: parsed.problems });
+    }
     if (path === "/api/admin/requests") {
       db.requests ??= SAMPLE_MAIL();
       if (body.action === "status") { const r = db.requests.find((x) => x.id === body.id); if (r) { r.status = body.status; r.doneAt = body.status === "pending" ? undefined : new Date().toISOString(); r.doneNote = body.note || undefined; r.doneVersionId = livePublished(db)?.id; } save(db); return json({ ok: true }); }
@@ -236,6 +256,14 @@ document.addEventListener("click", (e) => {
     if (!hasJSZip()) return toast("The download library did not load in this preview; on the deployed site this button serves the file directly.");
     const sheets = statsToSheets(computeStats(live.data, live.id, live.publishedAt)).map((s) => ({ name: s.name, cols: s.rows[0]?.map((_, i) => (i === 0 ? 34 : 14)) ?? [], freeze: "A2", rows: s.rows.map((r, ri) => ({ cells: r.map((v) => ({ v, s: ri === 0 ? 1 : 0 })) })) }));
     writeXlsx({ styles: STYLES, sheets }, JSZip).then((bytes) => saveBytes(`Timetable_Statistics_v${live.id}.xlsx`, bytes)).catch((e) => toast(String(e?.message ?? e)));
+    return;
+  }
+  if (a.dataset.export === "students") {
+    e.preventDefault();
+    if (!hasJSZip()) return toast("The download library did not load in this preview; on the deployed site this button serves the file directly.");
+    const db = load(); const rows: Student[] = db.students?.rows ?? SAMPLE_STUDENTS();
+    const ex = buildStudentsWorkbook(rows, (a.dataset.exportId ?? "").split(",").filter(Boolean));
+    writeXlsx(ex.workbook, JSZip).then((bytes) => saveBytes(ex.fileName, bytes)).catch((e) => toast(String(e?.message ?? e)));
     return;
   }
   if (a.dataset.export) {

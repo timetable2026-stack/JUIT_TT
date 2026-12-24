@@ -205,3 +205,6 @@ export interface PublicPayload {
   settings: Settings;
   site: { department: string; institute: string; url: string };
 }
+
+/** One student in a batch list uploaded by the TTC (shared by every copy of the site). */
+export interface Student { year: string; batch: string; enrollment: string; name: string; email: string }

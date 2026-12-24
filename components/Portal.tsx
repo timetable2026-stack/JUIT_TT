@@ -7,9 +7,9 @@ import { LoadingScreen } from "./LoadingScreen";
 import { SearchSelect } from "./SearchSelect";
 import { SpaceCtx, useSpace, DownloadButton, FacultyPicker, SlotModal, TimetableGrid, batchLabel, changedKeys, facultyName, fmtDate, nowHHMM, slotLabel, subjectTitle, todayDay, weekOfSemester } from "./shared";
 
-type Tab = "today" | "week" | "sections" | "rooms" | "courses" | "alerts" | "people";
+type Tab = "today" | "week" | "sections" | "rooms" | "courses" | "students" | "alerts" | "people";
 const FID_KEY = "tt_fid";
-const TABS: [Tab, string][] = [["today", "Today"], ["week", "My week"], ["sections", "Sections"], ["rooms", "Rooms"], ["courses", "Courses"], ["alerts", "Alerts"], ["people", "Faculty"]];
+const TABS: [Tab, string][] = [["today", "Today"], ["week", "My week"], ["sections", "Sections"], ["rooms", "Rooms"], ["courses", "Courses"], ["students", "Students"], ["alerts", "Alerts"], ["people", "Faculty"]];
 
 const TAB_KEY = "tt_tab";
 
@@ -122,6 +122,7 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
         {tab === "week" && !me && <div className="card"><p>Pick your name to see your week.</p><button className="btn primary" onClick={() => setPicking(true)}>Choose my name</button></div>}
         {tab === "sections" && <Sections payload={payload} onCell={setModal} initial={jump?.kind === "section" ? jump.id : undefined} />}
         {tab === "rooms" && <Rooms payload={payload} onCell={setModal} initial={jump?.kind === "room" ? jump.id : undefined} />}
+        {tab === "students" && <Students />}
         {tab === "courses" && <Courses payload={payload} onCell={setModal} onFaculty={(id) => go("faculty", id)} initial={jump?.kind === "course" ? jump.id : undefined} />}
         {tab === "alerts" && <Alerts payload={payload} me={me} seen={seenVersions} seenAt={seenAt} onAck={async (vid) => { if (!me) return; await fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: vid, facultyId: me.id }) }); load(); }} />}
         {tab === "people" && <People payload={payload} me={me} onCell={setModal} initial={jump?.kind === "faculty" ? jump.id : undefined} />}
@@ -385,6 +386,49 @@ function Rooms({ payload, onCell, initial }: { payload: PublicPayload; onCell: (
       </div>
       <TimetableGrid slots={slots} periods={data.periods} mode="room" changed={changedKeys(liveChangesOf(payload))} onCell={onCell} />
       <p className="muted small" style={{ marginTop: 8 }}>Empty cells are free periods for this room — useful for extra classes and make-up sessions.</p>
+    </div>
+  );
+}
+
+/** Student lists: tick one or more batches and download them as one Excel workbook. */
+function Students() {
+  const { base } = useSpace();
+  const [info, setInfo] = useState<{ ok: boolean; error?: string; updatedAt?: string | null; total?: number; batches: { year: string; batch: string; students: number }[] } | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [q, setQ] = useState("");
+  useEffect(() => { fetch(`${base}/api/students`).then((r) => r.json()).then(setInfo).catch((e) => setInfo({ ok: false, error: String(e), batches: [] })); }, [base]);
+  const years = useMemo(() => { const m = new Map<string, { batch: string; students: number }[]>(); for (const b of info?.batches ?? []) m.set(b.year, [...(m.get(b.year) ?? []), b]); return [...m]; }, [info]);
+  const toggle = (b: string) => setPicked((p) => { const n = new Set(p); n.has(b) ? n.delete(b) : n.add(b); return n; });
+  const setMany = (bs: string[], on: boolean) => setPicked((p) => { const n = new Set(p); for (const b of bs) on ? n.add(b) : n.delete(b); return n; });
+  const count = (info?.batches ?? []).filter((b) => picked.has(b.batch)).reduce((a, b) => a + b.students, 0);
+  const sel = [...picked].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const href = `${base}/api/students?batches=${encodeURIComponent(sel.join(","))}`;
+  const match = (b: string) => !q || b.toLowerCase().includes(q.toLowerCase());
+  if (!info) return <div className="card muted">Loading batches…</div>;
+  return (
+    <div className="card">
+      <div className="row between" style={{ flexWrap: "wrap", gap: 8 }}>
+        <div><h2>Students by batch</h2><p className="muted small" style={{ margin: "4px 0 0" }}>Tick the batches you need — one Excel file with a sheet per batch (enrollment no, name, email){info.total ? ` · ${info.total.toLocaleString("en-IN")} students in ${info.batches.length} batches` : ""}{info.updatedAt ? ` · list updated ${fmtDate(info.updatedAt)}` : ""}.</p></div>
+        <div className="row" style={{ gap: 8 }}>
+          <input type="search" placeholder="Filter batches…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 160 }} />
+          <a className={`btn sm primary ${sel.length ? "" : "disabled"}`} href={sel.length ? href : undefined} download data-export={sel.length ? "students" : undefined} data-export-id={sel.join(",")} aria-disabled={!sel.length} onClick={(e) => { if (!sel.length) e.preventDefault(); }}>⬇ Download {sel.length ? `${sel.length} batch${sel.length === 1 ? "" : "es"} · ${count} students` : "— pick batches"}</a>
+          {sel.length > 0 && <button className="btn sm" onClick={() => setPicked(new Set())}>Clear</button>}
+        </div>
+      </div>
+      {!info.ok && <div className="notice bad small" style={{ marginTop: 10 }}>{info.error}</div>}
+      {info.ok && info.batches.length === 0 && <div className="muted small" style={{ marginTop: 10 }}>No student lists uploaded yet.</div>}
+      {years.map(([year, bs]) => {
+        const shown = bs.filter((b) => match(b.batch)); if (!shown.length) return null;
+        const allOn = shown.every((b) => picked.has(b.batch));
+        return (
+          <div key={year} style={{ marginTop: 14 }}>
+            <div className="row between"><h3 style={{ margin: 0 }}>{year} <span className="muted small">· {bs.length} batches · {bs.reduce((a, b) => a + b.students, 0)} students</span></h3><button className="btn sm" onClick={() => setMany(shown.map((b) => b.batch), !allOn)}>{allOn ? "Unselect all" : "Select all"}</button></div>
+            <div className="batch-grid">
+              {shown.map((b) => <label key={b.batch} className={`batch ${picked.has(b.batch) ? "on" : ""}`}><input type="checkbox" checked={picked.has(b.batch)} onChange={() => toggle(b.batch)} /><b>{b.batch}</b><span className="muted small">{b.students}</span></label>)}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

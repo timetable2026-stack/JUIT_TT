@@ -1,7 +1,7 @@
 // Persistence. Supabase (Postgres) in production; a JSON file in ./data for local
 // development when SUPABASE_URL is not set. Both expose the same interface.
 import { DEFAULT_SPACE, type Space } from "./space";
-import { DEFAULT_SETTINGS, type Ack, type Announcement, type EmailLogEntry, type MailRequest, type Prefs, type Settings, type Version, type VersionSummary } from "./types";
+import { DEFAULT_SETTINGS, type Ack, type Announcement, type EmailLogEntry, type MailRequest, type Prefs, type Student, type Settings, type Version, type VersionSummary } from "./types";
 
 export interface Store {
   listVersions(): Promise<Version[]>; // newest first, full rows (heavy: avoid on hot paths)
@@ -23,6 +23,9 @@ export interface Store {
   listRequests(limit?: number): Promise<MailRequest[]>; // newest first
   addRequests(rows: Omit<MailRequest, "id">[]): Promise<number>; // inserts, skipping message ids already stored; returns how many were new
   updateRequest(id: number, patch: Partial<Pick<MailRequest, "status" | "doneAt" | "doneNote" | "doneVersionId" | "facultyId">>): Promise<void>;
+  /** Student batch lists: one table shared by every copy of the site. */
+  listStudents(): Promise<{ rows: Student[]; updatedAt: string | null }>;
+  replaceStudents(rows: Student[]): Promise<number>;
 }
 
 // ---------------- Supabase ----------------
@@ -108,6 +111,16 @@ function supabaseStore(url: string, key: string, suffix = ""): Store {
       must(await (await sb()).from(t("requests")).upsert(fresh.map((r) => ({ message_id: r.messageId, thread_key: r.threadKey, direction: r.direction, from_email: r.fromEmail, from_name: r.fromName, to_emails: r.toEmails, faculty_id: r.facultyId ?? null, subject: r.subject, received_at: r.receivedAt, body: r.body, status: r.status, tags: r.tags, mailbox: r.mailbox, uid: r.uid })), { onConflict: "message_id", ignoreDuplicates: true }));
       return fresh.length;
     },
+    async listStudents() {
+      const rows = must(await (await sb()).from("students").select("year,batch,enrollment,name,email,uploaded_at").order("batch").order("enrollment").limit(20000));
+      return { rows: rows.map((r: any) => ({ year: r.year, batch: r.batch, enrollment: r.enrollment, name: r.name ?? "", email: r.email ?? "" })), updatedAt: rows[0]?.uploaded_at ?? null };
+    },
+    async replaceStudents(rows) {
+      const client = await sb(); const now = new Date().toISOString();
+      must(await client.from("students").delete().neq("id", 0));
+      for (let i = 0; i < rows.length; i += 500) must(await client.from("students").insert(rows.slice(i, i + 500).map((r) => ({ year: r.year, batch: r.batch, enrollment: r.enrollment, name: r.name, email: r.email, uploaded_at: now }))));
+      return rows.length;
+    },
     async updateRequest(id, patch) {
       const row: any = {};
       if (patch.status) row.status = patch.status;
@@ -122,7 +135,7 @@ function supabaseStore(url: string, key: string, suffix = ""): Store {
 const rowToRequest = (r: any): MailRequest => ({ id: r.id, messageId: r.message_id, threadKey: r.thread_key, direction: r.direction, fromEmail: r.from_email, fromName: r.from_name ?? "", toEmails: r.to_emails ?? "", facultyId: r.faculty_id ?? undefined, subject: r.subject ?? "", receivedAt: r.received_at, body: r.body ?? "", status: r.status, doneAt: r.done_at ?? undefined, doneNote: r.done_note ?? undefined, doneVersionId: r.done_version_id ?? undefined, tags: r.tags ?? [], mailbox: r.mailbox ?? "INBOX", uid: r.uid ?? 0 });
 
 // ---------------- Local JSON file (development) ----------------
-interface FileDb { versions: Version[]; acks: Ack[]; announcements: Announcement[]; emailLog: EmailLogEntry[]; prefs: Prefs[]; settings: Partial<Settings>; requests?: MailRequest[] }
+interface FileDb { versions: Version[]; acks: Ack[]; announcements: Announcement[]; emailLog: EmailLogEntry[]; prefs: Prefs[]; settings: Partial<Settings>; requests?: MailRequest[]; students?: { rows: Student[]; updatedAt: string } }
 
 function fileStore(path: string): Store {
   const empty: FileDb = { versions: [], acks: [], announcements: [], emailLog: [], prefs: [], settings: {} };
@@ -170,6 +183,8 @@ function fileStore(path: string): Store {
       for (const r of rows) { if (have.has(r.messageId)) continue; have.add(r.messageId); db.requests.push({ id: id++, ...r }); n++; }
       await save(db); return n;
     },
+    async listStudents() { const db = await load(); return { rows: db.students?.rows ?? [], updatedAt: db.students?.updatedAt ?? null }; },
+    async replaceStudents(rows) { const db = await load(); db.students = { rows, updatedAt: new Date().toISOString() }; await save(db); return rows.length; },
     async updateRequest(id, patch) { const db = await load(); const i = (db.requests ?? []).findIndex((r) => r.id === id); if (i >= 0) db.requests![i] = { ...db.requests![i], ...patch }; await save(db); },
   };
 }
