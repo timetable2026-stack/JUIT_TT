@@ -485,11 +485,11 @@ function Reach({ versions, acks, onDone }: { versions: VersionRow[]; acks: Ack[]
 function StudentsAdmin() {
   const { base } = useSpace();
   const [info, setInfo] = useState<any>(null); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
-  const load = () => fetch(`${base}/api/students`).then((r) => r.json()).then(setInfo).catch(() => {});
+  const load = () => fetch(`${base}/api/students?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json()).then(setInfo).catch(() => {});
   useEffect(() => { load(); }, []);
   const upload = async (file: File) => {
     setBusy(true); setMsg(null);
-    try { const fd = new FormData(); fd.append("file", file); const r = await fetch(`${base}/api/admin/students`, { method: "POST", body: fd }); const j = await r.json(); if (!r.ok) throw new Error(j.error); setMsg(`Uploaded: ${j.students} students in ${j.batches} batches (${j.sheets.map((x: any) => `${x.name}: ${x.rows}`).join(", ")})${j.problems?.length ? ` · ${j.problems.length} note(s): ${j.problems.slice(0, 3).join("; ")}` : ""}`); load(); }
+    try { const fd = new FormData(); fd.append("file", file); const r = await fetch(`${base}/api/admin/students`, { method: "POST", body: fd }); const j = await r.json(); if (!r.ok) throw new Error(j.error); setMsg(`${j.saved === j.students ? "Saved" : `Parsed ${j.students} but the database holds ${j.saved} — check the store`}: ${j.students} students in ${j.batches} batches (${j.sheets.map((x: any) => `${x.name}: ${x.rows}`).join(", ")}) · stored in ${j.store}${j.problems?.length ? ` · ${j.problems.length} note(s): ${j.problems.slice(0, 3).join("; ")}` : ""}`); load(); }
     catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
   };
   return (

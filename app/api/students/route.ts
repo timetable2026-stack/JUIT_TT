@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   try { data = await getStore().listStudents(); }
   catch (e: any) { const msg = String(e?.message ?? e); return Response.json({ ok: false, error: `Student lists are temporarily unavailable: ${msg}`, batches: [] }, { status: 200 }); }
   const param = url.searchParams.get("batches");
-  if (!param) return Response.json({ ok: true, updatedAt: data.updatedAt, total: data.rows.length, batches: listBatches(data.rows) }, { headers: { "Cache-Control": "public, max-age=120" } });
+  if (!param) return Response.json({ ok: true, updatedAt: data.updatedAt, total: data.rows.length, batches: listBatches(data.rows) }, { headers: { "Cache-Control": "no-store" } });
   const known = new Set(listBatches(data.rows).map((b) => b.batch));
   const batches = [...new Set(param.split(",").map((s) => s.trim()).filter((b) => known.has(b)))];
   if (!batches.length) return new Response("No known batch selected", { status: 400 });

@@ -401,7 +401,7 @@ function Students() {
   const [info, setInfo] = useState<{ ok: boolean; error?: string; updatedAt?: string | null; total?: number; batches: { year: string; batch: string; students: number }[] } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
-  useEffect(() => { fetch(`${base}/api/students`).then((r) => r.json()).then(setInfo).catch((e) => setInfo({ ok: false, error: String(e), batches: [] })); }, [base]);
+  useEffect(() => { fetch(`${base}/api/students?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json()).then(setInfo).catch((e) => setInfo({ ok: false, error: String(e), batches: [] })); }, [base]);
   const years = useMemo(() => { const m = new Map<string, { batch: string; students: number }[]>(); for (const b of info?.batches ?? []) m.set(b.year, [...(m.get(b.year) ?? []), b]); return [...m]; }, [info]);
   const toggle = (b: string) => setPicked((p) => { const n = new Set(p); n.has(b) ? n.delete(b) : n.add(b); return n; });
   const setMany = (bs: string[], on: boolean) => setPicked((p) => { const n = new Set(p); for (const b of bs) on ? n.add(b) : n.delete(b); return n; });
