@@ -12,6 +12,8 @@ import { icsForFaculty } from "../lib/format";
 import { gridToSheets, looksLikeGrid, mergeFacultyDetails } from "../lib/grid";
 import { buildExport, type ExportKind } from "../lib/exportGrid";
 import { buildStudentsWorkbook, listBatches, parseStudentsWorkbook } from "../lib/students";
+import { DeptPanel } from "../components/DeptPanel";
+import { deptDataset, panelByDept, panelByPath } from "../lib/dept";
 import type { Student } from "../lib/types";
 import { writeXlsx } from "../lib/xlsxWriter";
 import { computeStats, statsToSheets } from "../lib/stats";
@@ -191,6 +193,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const next = { ...base, ...(typeof body.dailyReminder === "boolean" ? { dailyReminder: body.dailyReminder } : {}), ...(typeof body.changeEmails === "boolean" ? { changeEmails: body.changeEmails } : {}), updatedAt: new Date().toISOString() };
       if (i >= 0) db.prefs[i] = next; else db.prefs.push(next); save(db); return json({ ok: true, prefs: db.prefs });
     }
+    if (path === "/api/stats") { const live = livePublished(db); const panel = panelByDept(u.searchParams.get("dept") ?? ""); if (!live || !panel) return json({ error: "Nothing published yet" }, 404); return json(computeStats(deptDataset(live.data, panel), live.id, live.publishedAt)); }
     if (path === "/api/students") {
       const rows: Student[] = db.students?.rows ?? SAMPLE_STUDENTS();
       return json({ ok: true, updatedAt: db.students?.updatedAt ?? null, total: rows.length, batches: listBatches(rows) });
@@ -266,6 +269,14 @@ document.addEventListener("click", (e) => {
     writeXlsx(ex.workbook, JSZip).then((bytes) => saveBytes(ex.fileName, bytes)).catch((e) => toast(String(e?.message ?? e)));
     return;
   }
+  if (!a.dataset.export && a.getAttribute("href")?.startsWith("/api/export?")) {
+    e.preventDefault();
+    const live = livePublished(load()); if (!live || !hasJSZip()) return toast("Download works on the deployed site.");
+    const q = new URL(a.getAttribute("href")!, "http://x").searchParams; const panel = panelByDept(q.get("dept") ?? "");
+    const ex = buildExport(panel ? deptDataset(live.data, panel) : live.data, { kind: q.get("kind") as ExportKind, id: q.get("id")! }, live.id);
+    writeXlsx(ex.workbook, JSZip).then((bytes) => saveBytes(ex.fileName, bytes)).catch((err) => toast(String(err?.message ?? err)));
+    return;
+  }
   if (a.dataset.export) {
     e.preventDefault();
     const live = livePublished(load()); if (!live) return toast("Nothing published yet");
@@ -315,7 +326,7 @@ function App() {
   return (
     <>
       <DemoBar onChange={() => setKey((k) => k + 1)} />
-      {hash === "#admin" ? <Admin key={"a" + key} /> : <><SplashScreen /><Portal key={"p" + key} /></>}
+      {hash === "#admin" ? <Admin key={"a" + key} /> : hash === "#hodcse" ? <DeptPanel key={"h" + key} panel={panelByPath("hodcse")!} initial={null} /> : <><SplashScreen /><Portal key={"p" + key} /></>}
     </>
   );
 }
