@@ -111,14 +111,15 @@ function supabaseStore(url: string, key: string, suffix = ""): Store {
       must(await (await sb()).from(t("requests")).upsert(fresh.map((r) => ({ message_id: r.messageId, thread_key: r.threadKey, direction: r.direction, from_email: r.fromEmail, from_name: r.fromName, to_emails: r.toEmails, faculty_id: r.facultyId ?? null, subject: r.subject, received_at: r.receivedAt, body: r.body, status: r.status, tags: r.tags, mailbox: r.mailbox, uid: r.uid })), { onConflict: "message_id", ignoreDuplicates: true }));
       return fresh.length;
     },
+    // Student lists live as one JSON document in the original site's settings table (row id 2),
+    // so no extra table is needed; every copy of the site reads the same list.
     async listStudents() {
-      const rows = must(await (await sb()).from("students").select("year,batch,enrollment,name,email,uploaded_at").order("batch").order("enrollment").limit(20000));
-      return { rows: rows.map((r: any) => ({ year: r.year, batch: r.batch, enrollment: r.enrollment, name: r.name ?? "", email: r.email ?? "" })), updatedAt: rows[0]?.uploaded_at ?? null };
+      const rows = must(await (await sb()).from("settings").select("value").eq("id", STUDENTS_ROW).limit(1));
+      const v = rows[0]?.value ?? {};
+      return { rows: Array.isArray(v.rows) ? v.rows : [], updatedAt: v.updatedAt ?? null };
     },
     async replaceStudents(rows) {
-      const client = await sb(); const now = new Date().toISOString();
-      must(await client.from("students").delete().neq("id", 0));
-      for (let i = 0; i < rows.length; i += 500) must(await client.from("students").insert(rows.slice(i, i + 500).map((r) => ({ year: r.year, batch: r.batch, enrollment: r.enrollment, name: r.name, email: r.email, uploaded_at: now }))));
+      must(await (await sb()).from("settings").upsert({ id: STUDENTS_ROW, value: { rows, updatedAt: new Date().toISOString() } }, { onConflict: "id" }));
       return rows.length;
     },
     async updateRequest(id, patch) {
@@ -192,6 +193,7 @@ function fileStore(path: string): Store {
 /** JUIT's Supabase project. Override with SUPABASE_URL if the project ever moves. */
 const DEFAULT_SUPABASE_URL = "https://pnrbebxwyzopepdbqexc.supabase.co";
 
+const STUDENTS_ROW = 2;
 const singletons = new Map<string, Store>();
 export function getStore(space: Space = DEFAULT_SPACE): Store {
   const have = singletons.get(space.id);

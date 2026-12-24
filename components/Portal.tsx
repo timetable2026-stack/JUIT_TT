@@ -392,7 +392,7 @@ function Rooms({ payload, onCell, initial }: { payload: PublicPayload; onCell: (
 
 /** Student lists: tick one or more batches and download them as one Excel workbook. */
 function Students() {
-  const { base } = useSpace();
+  const { base, admin } = useSpace();
   const [info, setInfo] = useState<{ ok: boolean; error?: string; updatedAt?: string | null; total?: number; batches: { year: string; batch: string; students: number }[] } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
@@ -416,7 +416,7 @@ function Students() {
         </div>
       </div>
       {!info.ok && <div className="notice bad small" style={{ marginTop: 10 }}>{info.error}</div>}
-      {info.ok && info.batches.length === 0 && <div className="muted small" style={{ marginTop: 10 }}>No student lists uploaded yet.</div>}
+      {info.ok && info.batches.length === 0 && <div className="notice small" style={{ marginTop: 10 }}>No student list has been uploaded yet. TTC: open <a href={admin}>Admin → People → Student lists by batch</a> and upload the batch workbook once; the batches appear here immediately.</div>}
       {years.map(([year, bs]) => {
         const shown = bs.filter((b) => match(b.batch)); if (!shown.length) return null;
         const allOn = shown.every((b) => picked.has(b.batch));

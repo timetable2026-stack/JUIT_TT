@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   let data: { rows: any[]; updatedAt: string | null };
   try { data = await getStore().listStudents(); }
-  catch (e: any) { const msg = String(e?.message ?? e); return Response.json({ ok: false, error: /does not exist|schema cache/i.test(msg) ? "Student lists are not set up yet (the TTC runs supabase/schema_students.sql once, then uploads the batch workbook)." : msg, batches: [] }, { status: 200 }); }
+  catch (e: any) { const msg = String(e?.message ?? e); return Response.json({ ok: false, error: `Student lists are temporarily unavailable: ${msg}`, batches: [] }, { status: 200 }); }
   const param = url.searchParams.get("batches");
   if (!param) return Response.json({ ok: true, updatedAt: data.updatedAt, total: data.rows.length, batches: listBatches(data.rows) }, { headers: { "Cache-Control": "public, max-age=120" } });
   const known = new Set(listBatches(data.rows).map((b) => b.batch));
