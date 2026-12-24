@@ -7,9 +7,9 @@ import { LoadingScreen } from "./LoadingScreen";
 import { SearchSelect } from "./SearchSelect";
 import { SpaceCtx, useSpace, DownloadButton, FacultyPicker, SlotModal, TimetableGrid, batchLabel, changedKeys, facultyName, fmtDate, nowHHMM, slotLabel, subjectTitle, todayDay, weekOfSemester } from "./shared";
 
-type Tab = "today" | "week" | "sections" | "rooms" | "alerts" | "people";
+type Tab = "today" | "week" | "sections" | "rooms" | "courses" | "alerts" | "people";
 const FID_KEY = "tt_fid";
-const TABS: [Tab, string][] = [["today", "Today"], ["week", "My week"], ["sections", "Sections"], ["rooms", "Rooms"], ["alerts", "Alerts"], ["people", "Faculty"]];
+const TABS: [Tab, string][] = [["today", "Today"], ["week", "My week"], ["sections", "Sections"], ["rooms", "Rooms"], ["courses", "Courses"], ["alerts", "Alerts"], ["people", "Faculty"]];
 
 const TAB_KEY = "tt_tab";
 
@@ -28,7 +28,7 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
   const [modal, setModal] = useState<Slot | null>(null);
   const [tick, setTick] = useState(0);
   const [search, setSearch] = useState("");
-  const [jump, setJump] = useState<{ kind: "section" | "room" | "faculty"; id: string } | null>(null);
+  const [jump, setJump] = useState<{ kind: "section" | "room" | "faculty" | "course"; id: string } | null>(null);
 
   const load = () => fetch(`${base}/api/timetable`, { cache: "no-store" }).then((r) => r.json()).then(setPayload).catch((e) => setError(String(e)));
   useEffect(() => {
@@ -73,7 +73,7 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
 
   const pick = (f: Faculty) => { try { localStorage.setItem(FID_KEY, f.id); } catch {} setFid(f.id); setPicking(false); };
   const pickTab = (k: Tab) => { setTab(k); setJump(null); try { localStorage.setItem(TAB_KEY, k); } catch {} };
-  const go = (kind: "section" | "room" | "faculty", id: string) => { setJump({ kind, id }); setTab(kind === "section" ? "sections" : kind === "room" ? "rooms" : "people"); setSearch(""); };
+  const go = (kind: "section" | "room" | "faculty" | "course", id: string) => { setJump({ kind, id }); setTab(kind === "section" ? "sections" : kind === "room" ? "rooms" : kind === "course" ? "courses" : "people"); setSearch(""); };
 
   if (error) return <Shell site={payload?.site}><div className="container"><div className="notice bad">Could not load the timetable: {error}</div></div></Shell>;
   if (!payload) return <Shell><LoadingScreen /></Shell>;
@@ -122,6 +122,7 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
         {tab === "week" && !me && <div className="card"><p>Pick your name to see your week.</p><button className="btn primary" onClick={() => setPicking(true)}>Choose my name</button></div>}
         {tab === "sections" && <Sections payload={payload} onCell={setModal} initial={jump?.kind === "section" ? jump.id : undefined} />}
         {tab === "rooms" && <Rooms payload={payload} onCell={setModal} initial={jump?.kind === "room" ? jump.id : undefined} />}
+        {tab === "courses" && <Courses payload={payload} onCell={setModal} onFaculty={(id) => go("faculty", id)} initial={jump?.kind === "course" ? jump.id : undefined} />}
         {tab === "alerts" && <Alerts payload={payload} me={me} seen={seenVersions} seenAt={seenAt} onAck={async (vid) => { if (!me) return; await fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: vid, facultyId: me.id }) }); load(); }} />}
         {tab === "people" && <People payload={payload} me={me} onCell={setModal} initial={jump?.kind === "faculty" ? jump.id : undefined} />}
 
@@ -144,7 +145,7 @@ function initials(name: string) { return name.replace(/^(Dr|Prof|Mr|Ms|Mrs)\.?\s
 
 function searchAll(data: NonNullable<PublicPayload["data"]>, q: string) {
   const l = q.toLowerCase();
-  const out: { kind: "section" | "room" | "faculty"; id: string; label: string; sub: string }[] = [];
+  const out: { kind: "section" | "room" | "faculty" | "course"; id: string; label: string; sub: string }[] = [];
   for (const f of data.faculty) if (`${f.name} ${f.id} ${f.department ?? ""}`.toLowerCase().includes(l)) out.push({ kind: "faculty", id: f.id, label: f.name, sub: [f.id !== f.name ? f.id : "", f.department, f.designation].filter(Boolean).join(" · ") });
   const rooms = new Set<string>(), sections = new Map<string, string>(), codes = new Map<string, Slot>();
   for (const s of data.slots) {
@@ -154,7 +155,7 @@ function searchAll(data: NonNullable<PublicPayload["data"]>, q: string) {
   }
   for (const [b, sem] of [...sections].sort()) out.push({ kind: "section", id: b, label: `Section ${b}`, sub: sem });
   for (const r of [...rooms].sort()) out.push({ kind: "room", id: r, label: r, sub: `${data.slots.filter((s) => s.room === r).length} periods/week` });
-  for (const s of codes.values()) { const first = slotBatches(s.batch)[0]; if (first) out.push({ kind: "section", id: first, label: `${s.subjectCode}${subjectTitle(s.subjectCode, s.subjectName) ? " " + s.subjectName : ""}`, sub: `${s.semester} · ${s.facultyIds.map((id) => facultyName(data, id)).join(", ")} · opens section ${first}` }); }
+  for (const s of codes.values()) { const who = [...new Set(data.slots.filter((x) => x.subjectCode === s.subjectCode).flatMap((x) => x.facultyIds))]; out.push({ kind: "course", id: s.subjectCode, label: `${s.subjectCode}${subjectTitle(s.subjectCode, s.subjectName) ? " " + s.subjectName : ""}`, sub: `${s.semester} · ${who.length} faculty: ${who.slice(0, 4).map((id) => facultyName(data, id)).join(", ")}${who.length > 4 ? "…" : ""}` }); }
   return out.slice(0, 12);
 }
 
@@ -384,6 +385,56 @@ function Rooms({ payload, onCell, initial }: { payload: PublicPayload; onCell: (
       </div>
       <TimetableGrid slots={slots} periods={data.periods} mode="room" changed={changedKeys(liveChangesOf(payload))} onCell={onCell} />
       <p className="muted small" style={{ marginTop: 8 }}>Empty cells are free periods for this room — useful for extra classes and make-up sessions.</p>
+    </div>
+  );
+}
+
+/** Who teaches what: pick a course by code or name and see every faculty member taking it, with their sections, rooms and periods. */
+function Courses({ payload, onCell, onFaculty, initial }: { payload: PublicPayload; onCell: (s: Slot) => void; onFaculty: (id: string) => void; initial?: string }) {
+  const data = payload.data!;
+  const courses = useMemo(() => {
+    const m = new Map<string, { code: string; name: string; semesters: Set<string>; slots: Slot[] }>();
+    for (const s of data.slots) { const e = m.get(s.subjectCode) ?? { code: s.subjectCode, name: s.subjectName, semesters: new Set(), slots: [] }; e.semesters.add(s.semester); e.slots.push(s); if (!subjectTitle(e.code, e.name) && subjectTitle(s.subjectCode, s.subjectName)) e.name = s.subjectName; m.set(s.subjectCode, e); }
+    return [...m.values()].sort((a, b) => a.code.localeCompare(b.code));
+  }, [data]);
+  const [code, setCode] = useState(initial ?? courses[0]?.code ?? "");
+  useEffect(() => { if (initial) setCode(initial); }, [initial]);
+  const course = courses.find((c) => c.code === code);
+  const byFaculty = useMemo(() => {
+    const m = new Map<string, Slot[]>();
+    for (const s of course?.slots ?? []) for (const id of s.facultyIds) m.set(id, [...(m.get(id) ?? []), s]);
+    return [...m].map(([id, ss]) => ({ id, name: facultyName(data, id), dept: data.faculty.find((f) => f.id === id)?.department, slots: ss })).sort((a, b) => b.slots.length - a.slots.length || a.name.localeCompare(b.name));
+  }, [course, data]);
+  const options = courses.map((c) => ({ value: c.code, label: `${c.code}${subjectTitle(c.code, c.name) ? " · " + c.name : ""}`, sub: `${[...c.semesters].join(", ")} · ${new Set(c.slots.flatMap((s) => s.facultyIds)).size} faculty`, group: [...c.semesters][0] }));
+  return (
+    <div className="card">
+      <div className="row between" style={{ flexWrap: "wrap", gap: 8 }}>
+        <h2>Who teaches a course</h2>
+        <SearchSelect id="course-select" value={code} onChange={setCode} width={360} placeholder="Search by course code or name…" ariaLabel="Course" options={options} />
+      </div>
+      {course && (
+        <>
+          <p className="muted small" style={{ margin: "6px 0 12px" }}><b>{course.code}</b>{subjectTitle(course.code, course.name) ? ` — ${course.name}` : ""} · {[...course.semesters].join(", ")} · {course.slots.length} periods/week · {byFaculty.length} faculty</p>
+          {byFaculty.length === 0 && <div className="muted small">No faculty assigned yet (TBA).</div>}
+          <div className="grid cards">
+            {byFaculty.map((f) => {
+              const types = [...new Set(f.slots.map((s) => s.type))];
+              const sections = [...new Set(f.slots.flatMap((s) => slotBatches(s.batch)))];
+              const rooms = [...new Set(f.slots.map((s) => s.room))];
+              return (
+                <div key={f.id} className="person">
+                  <div className="row between"><div><b>{f.name}</b>{f.name !== f.id && <span className="muted small"> · {f.id}</span>}{f.dept && <div className="muted small">{f.dept}</div>}</div><span className="pill info">{f.slots.length}/wk</span></div>
+                  <div className="small" style={{ marginTop: 6 }}>{types.map((t) => <span key={t} className={`pill light`} style={{ marginRight: 4 }}>{t}</span>)}</div>
+                  <div className="muted small" style={{ marginTop: 6 }}>Sections: {sections.length ? sections.join(", ") : "—"}</div>
+                  <div className="muted small">Rooms: {rooms.join(", ")}</div>
+                  <div className="small" style={{ marginTop: 6 }}>{f.slots.slice().sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.period - b.period).map((s) => <button key={s.key} className="linkish" onClick={() => onCell(s)}>{s.day} P{s.period}</button>)}</div>
+                  <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => onFaculty(f.id)}>Full timetable</button></div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }
