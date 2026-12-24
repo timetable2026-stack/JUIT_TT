@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EntityPage } from "@/components/EntityPage";
-import { describeEntity, entityExists, liveData, seoPath, SEO_REVALIDATE } from "@/lib/seo";
+import { describeEntity, entityExists, liveData, seoPath } from "@/lib/seo";
 
-export const revalidate = SEO_REVALIDATE;
+export const revalidate = 300;
 const KIND = "faculty" as const;
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
