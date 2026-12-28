@@ -1,62 +1,123 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DAYS, type Announcement, type Change, type Faculty, type Prefs, type PublicPayload, type Slot } from "@/lib/types";
+import type { Faculty, Prefs, PublicPayload, Slot } from "@/lib/types";
 import { allSections, slotBatches } from "@/lib/exportGrid";
-import { ThemeToggle } from "./ThemeToggle";
 import { LoadingScreen } from "./LoadingScreen";
-import { SearchSelect } from "./SearchSelect";
-import { SpaceCtx, useSpace, DownloadButton, FacultyPicker, SlotModal, TimetableGrid, batchLabel, changedKeys, facultyName, fmtDate, nowHHMM, slotLabel, subjectTitle, todayDay, weekOfSemester } from "./shared";
+import { SpaceCtx, Topbar, FacultyPicker, SlotModal, fmtDate, useSpace, weekOfSemester } from "./shared";
+import { initials, searchAll } from "./portal/helpers";
+import { MyWeek, Today } from "./portal/TodayTab";
+import { Courses, Rooms, Sections, Students } from "./portal/BrowseTabs";
+import { Alerts, ChangeRow, People } from "./portal/AlertsAndPeople";
+
+export { ChangeRow };
 
 type Tab = "today" | "week" | "sections" | "rooms" | "courses" | "students" | "alerts" | "people";
+type JumpKind = "section" | "room" | "faculty" | "course";
 const FID_KEY = "tt_fid";
+const SID_KEY = "tt_sid";
+const ROLE_KEY = "tt_role";
+const TAB_KEY = "tt_tab";
 const TABS: [Tab, string][] = [["today", "Today"], ["week", "My week"], ["sections", "Sections"], ["rooms", "Rooms"], ["courses", "Courses"], ["students", "Students"], ["alerts", "Alerts"], ["people", "Faculty"]];
 
-const TAB_KEY = "tt_tab";
-
 /** `base` = API prefix of this copy of the system ("" for the original, "/2026" for the current semester). */
-export function Portal({ initial, base = "", adminPath = "/admin" }: { initial?: PublicPayload | null; base?: string; adminPath?: string } = {}) {
-  return <SpaceCtx.Provider value={{ base, admin: adminPath }}><PortalInner initial={initial} /></SpaceCtx.Provider>;
+export function Portal({ initial, base = "", adminPath = "/admin", banner }: { initial?: PublicPayload | null; base?: string; adminPath?: string; banner?: React.ReactNode } = {}) {
+  return <SpaceCtx.Provider value={{ base, admin: adminPath }}><PortalInner initial={initial} banner={banner} /></SpaceCtx.Provider>;
 }
 
-function PortalInner({ initial }: { initial?: PublicPayload | null }) {
+function PortalInner({ initial, banner }: { initial?: PublicPayload | null; banner?: React.ReactNode }) {
   const { base, admin } = useSpace();
   const [payload, setPayload] = useState<PublicPayload | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
   const [fid, setFid] = useState<string | null>(null);
+  const [studentSec, setStudentSec] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("today");
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<false | "student" | "faculty">(false);
   const [modal, setModal] = useState<Slot | null>(null);
   const [tick, setTick] = useState(0);
-  const [search, setSearch] = useState("");
-  const [jump, setJump] = useState<{ kind: "section" | "room" | "faculty" | "course"; id: string } | null>(null);
 
-  const load = () => fetch(`${base}/api/timetable`, { cache: "no-store" }).then((r) => r.json()).then(setPayload).catch((e) => setError(String(e)));
+  const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchIdx, setSearchIdx] = useState(0);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const [jump, setJump] = useState<{ kind: JumpKind; id: string } | null>(null);
+
+  const load = () => fetch(`${base}/api/timetable`, { cache: "no-store" })
+    .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    .then((d) => { setPayload(d); setError(null); })
+    .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+
   useEffect(() => {
     if (!initial) load();
     const params = new URLSearchParams(window.location.search);
     const fromLink = params.get("f");
+    let storedFid: string | null = null;
+    let storedSid: string | null = null;
+    let storedRole: string | null = null;
     try {
-      if (fromLink) { localStorage.setItem(FID_KEY, fromLink); setFid(fromLink); }
-      else setFid(localStorage.getItem(FID_KEY));
-    } catch { if (fromLink) setFid(fromLink); }
+      if (fromLink) {
+        localStorage.setItem(FID_KEY, fromLink);
+        localStorage.setItem(ROLE_KEY, "faculty");
+        storedFid = fromLink;
+        storedRole = "faculty";
+      } else {
+        storedFid = localStorage.getItem(FID_KEY);
+        storedSid = localStorage.getItem(SID_KEY);
+        storedRole = localStorage.getItem(ROLE_KEY);
+      }
+    } catch {
+      if (fromLink) { storedFid = fromLink; storedRole = "faculty"; }
+    }
+    setFid(storedFid);
+    setStudentSec(storedSid);
+
     if (params.get("alerts")) setTab("alerts");
     else if (params.get("reminders")) setTab("today");
-    else { try { const t = localStorage.getItem(TAB_KEY) as Tab | null; if (t && TABS.some(([k]) => k === t)) setTab(t); } catch {} }
-    // Deep links from the static pages and search results: #section=26BT01, #faculty=GVN, #room=CR05, #course=CODE, or just #rooms.
+    else {
+      try {
+        const t = localStorage.getItem(TAB_KEY) as Tab | null;
+        if (t && TABS.some(([k]) => k === t)) setTab(t);
+        else if (storedRole === "student" && !storedFid && !storedSid) setTab("sections");
+      } catch {}
+    }
+
     const h = decodeURIComponent(location.hash.slice(1));
     const m = h.match(/^(section|room|faculty|course)=(.+)$/);
-    if (m) setTimeout(() => go(m[1] as any, m[2]), 0);
+    if (m) setTimeout(() => go(m[1] as JumpKind, m[2]), 0);
     else if (TABS.some(([k]) => k === h)) setTab(h as Tab);
+
     const t = setInterval(() => setTick((x) => x + 1), 30000);
     const refresh = setInterval(load, 5 * 60000);
     return () => { clearInterval(t); clearInterval(refresh); };
   }, []);
 
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [searchOpen]);
+
+  useEffect(() => { setSearchIdx(0); }, [search]);
+
   const data = payload?.data ?? null;
   const me: Faculty | null = useMemo(() => (data && fid ? data.faculty.find((f) => f.id === fid) ?? null : null), [data, fid]);
-  useEffect(() => { if (data && !me) setPicking(true); }, [data, me]);
+  const sectionsList = useMemo(() => (data ? allSections(data) : []), [data]);
+  const activeStudentSection = useMemo(() => (!me && studentSec && sectionsList.some((s) => s.id === studentSec) ? studentSec : null), [me, studentSec, sectionsList]);
 
-  const mySlots = useMemo(() => (data && me ? data.slots.filter((s) => s.facultyIds.includes(me.id)) : []), [data, me]);
+  const mySlots = useMemo(() => {
+    if (!data) return [];
+    if (me) return data.slots.filter((s) => s.facultyIds.includes(me.id));
+    if (activeStudentSection) return data.slots.filter((s) => slotBatches(s.batch).includes(activeStudentSection));
+    return [];
+  }, [data, me, activeStudentSection]);
+
   const seenVersions = useMemo(() => new Set((payload?.acks ?? []).filter((a) => a.facultyId === me?.id).map((a) => a.versionId)), [payload, me]);
   const unseen = useMemo(() => {
     if (!payload || !me) return 0;
@@ -65,8 +126,6 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
   const myPrefs: Prefs | undefined = useMemo(() => payload?.prefs.find((p) => p.facultyId === me?.id), [payload, me]);
   const seenAt = useMemo(() => new Map((payload?.acks ?? []).filter((a) => a.facultyId === me?.id).map((a) => [a.versionId, a.seenAt])), [payload, me]);
 
-  // Opening the timetable counts as having seen it: every update that affects this person
-  // is marked seen (with the time of this visit) as soon as their timetable is on screen.
   const acked = useRef(new Set<string>());
   useEffect(() => {
     if (!payload || !me) return;
@@ -76,11 +135,55 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
     Promise.all(due.map((p) => fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: p.id, facultyId: me.id }) }).catch(() => null))).then(() => load());
   }, [payload, me, seenVersions]);
 
-  const pick = (f: Faculty) => { try { localStorage.setItem(FID_KEY, f.id); } catch {} setFid(f.id); setPicking(false); };
-  const pickTab = (k: Tab) => { setTab(k); setJump(null); try { localStorage.setItem(TAB_KEY, k); } catch {} };
-  const go = (kind: "section" | "room" | "faculty" | "course", id: string) => { setJump({ kind, id }); setTab(kind === "section" ? "sections" : kind === "room" ? "rooms" : kind === "course" ? "courses" : "people"); setSearch(""); };
+  const pickFaculty = (f: Faculty) => {
+    try {
+      localStorage.setItem(FID_KEY, f.id);
+      localStorage.setItem(ROLE_KEY, "faculty");
+      localStorage.removeItem(SID_KEY);
+    } catch {}
+    setFid(f.id);
+    setStudentSec(null);
+    setPicking(false);
+    if (tab === "sections" && !jump) pickTab("today");
+  };
 
-  if (error) return <Shell site={payload?.site}><div className="container"><div className="notice bad">Could not load the timetable: {error}</div></div></Shell>;
+  const pickStudent = (sectionId: string) => {
+    try {
+      localStorage.setItem(ROLE_KEY, "student");
+      localStorage.removeItem(FID_KEY);
+      if (sectionId) localStorage.setItem(SID_KEY, sectionId);
+      else localStorage.removeItem(SID_KEY);
+    } catch {}
+    setFid(null);
+    setStudentSec(sectionId || null);
+    setPicking(false);
+    if (sectionId) pickTab("today");
+    else pickTab("sections");
+  };
+
+  const pickTab = (k: Tab) => { setTab(k); setJump(null); try { localStorage.setItem(TAB_KEY, k); } catch {} };
+  const go = (kind: JumpKind, id: string) => {
+    setJump({ kind, id });
+    setTab(kind === "section" ? "sections" : kind === "room" ? "rooms" : kind === "course" ? "courses" : "people");
+    setSearch("");
+    setSearchOpen(false);
+  };
+
+  useEffect(() => {
+    const idx = TABS.findIndex(([k]) => k === tab);
+    if (idx >= 0) tabRefs.current[idx]?.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+  }, [tab]);
+
+  if (error) return (
+    <Shell site={payload?.site}>
+      <div className="container">
+        <div className="notice bad row between">
+          <span>Could not load the timetable: {error}</span>
+          <button type="button" className="btn sm" onClick={load}>Retry</button>
+        </div>
+      </div>
+    </Shell>
+  );
   if (!payload) return <Shell><LoadingScreen /></Shell>;
   if (!data || !payload.version) return (
     <Shell site={payload.site}>
@@ -95,486 +198,214 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
 
   const weekInfo = weekOfSemester(data, mySlots[0]?.semester);
   const results = search.trim().length >= 2 ? searchAll(data, search.trim()) : null;
+  const showResults = searchOpen && results !== null;
+  const activeSectionInitial = jump?.kind === "section" ? jump.id : (activeStudentSection ?? undefined);
+
+  const onTabKeyDown = (idx: number, e: React.KeyboardEvent<HTMLButtonElement>) => {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = TABS.length - 1;
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const [nextKey] = TABS[nextIdx];
+      pickTab(nextKey);
+      tabRefs.current[nextIdx]?.focus();
+    }
+  };
+
+  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      if (searchOpen) { setSearchOpen(false); e.preventDefault(); }
+      else if (search) { setSearch(""); e.preventDefault(); }
+      return;
+    }
+    if (!results || results.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSearchOpen(true);
+      setSearchIdx((i) => Math.min(results.length - 1, i + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSearchOpen(true);
+      setSearchIdx((i) => Math.max(0, i - 1));
+    } else if (e.key === "Enter" && showResults) {
+      const hit = results[searchIdx];
+      if (hit) { e.preventDefault(); go(hit.kind, hit.id); searchInputRef.current?.blur(); }
+    }
+  };
+
+  const hasIdentity = Boolean(me || activeStudentSection);
 
   return (
     <Shell site={payload.site} right={
       <>
-        {weekInfo && <span className="pill">{weekInfo}</span>}
-        <button className="btn sm who" onClick={() => setPicking(true)} title="Switch person">{me ? <><span className="avatar">{initials(me.name)}</span>{me.name}</> : "Choose your name"}</button>
+        {weekInfo && <span className="pill hide-sm">{weekInfo}</span>}
+        <button type="button" className="btn sm who" onClick={() => setPicking(me ? "faculty" : "student")} title="Switch student section or teacher">
+          {me ? <><span className="avatar">{initials(me.name)}</span><span className="who-name">{me.name}</span></> : activeStudentSection ? <span className="who-name">Section {activeStudentSection}</span> : "Pick my class"}
+        </button>
       </>
     }>
       <div className="container">
+        {banner}
         <div className="toolbar no-print">
           <div className="tabs" role="tablist" aria-label="Timetable views">
-            {TABS.map(([k, label]) => (
-              <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => pickTab(k)}>{label}{k === "alerts" && unseen > 0 && <span className="badge" aria-label={`${unseen} unseen`}>{unseen}</span>}</button>
+            {TABS.map(([k, label], idx) => (
+              <button
+                key={k}
+                ref={(el) => { tabRefs.current[idx] = el; }}
+                id={`tab-${k}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                aria-controls={`panel-${k}`}
+                tabIndex={tab === k ? 0 : -1}
+                className={`tab ${tab === k ? "active" : ""}`}
+                onClick={() => pickTab(k)}
+                onKeyDown={(e) => onTabKeyDown(idx, e)}
+              >
+                {label}
+                {k === "alerts" && unseen > 0 && <span className="badge" aria-label={`${unseen} unseen`}>{unseen}</span>}
+              </button>
             ))}
           </div>
-          <div className="search-wrap">
-            <input id="global-search" type="search" placeholder="Find a course, section, room or person…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setSearch(""); }} onBlur={() => setTimeout(() => setSearch(""), 180)} />
-            {results && (
-              <div className="search-results">
-                {results.length === 0 && <div className="muted small" style={{ padding: 10 }}>Nothing matches “{search}”.</div>}
-                {results.map((r) => <button key={r.kind + r.id} onClick={() => go(r.kind, r.id)}><span className={`pill light`}>{r.kind}</span> {r.label}<small>{r.sub}</small></button>)}
+          <div
+            ref={searchWrapRef}
+            className="search-wrap"
+            onBlur={(e) => {
+              if (!searchWrapRef.current?.contains(e.relatedTarget as Node | null)) setSearchOpen(false);
+            }}
+          >
+            <input
+              ref={searchInputRef}
+              id="global-search"
+              type="search"
+              role="combobox"
+              aria-label="Global timetable search"
+              aria-expanded={showResults}
+              aria-autocomplete="list"
+              aria-controls="global-search-list"
+              aria-activedescendant={showResults && results[searchIdx] ? `global-search-opt-${searchIdx}` : undefined}
+              placeholder="Find a course, section, room or person…"
+              value={search}
+              onFocus={() => { if (search.trim().length >= 2) setSearchOpen(true); }}
+              onChange={(e) => { setSearch(e.target.value); setSearchOpen(true); }}
+              onKeyDown={onSearchKeyDown}
+              autoComplete="off"
+            />
+            {showResults && (
+              <div id="global-search-list" className="search-results" role="listbox" aria-label="Search results">
+                {results.length === 0 && <div className="muted small" style={{ padding: 12 }}>Nothing matches “{search}”. Try a course code, section (e.g. 26BT01), room, or faculty name.</div>}
+                {results.map((r, idx) => (
+                  <button
+                    key={`${r.kind}-${r.id}`}
+                    id={`global-search-opt-${idx}`}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === searchIdx}
+                    className={idx === searchIdx ? "active" : undefined}
+                    onMouseEnter={() => setSearchIdx(idx)}
+                    onClick={() => go(r.kind, r.id)}
+                  >
+                    <span className="pill light">{r.kind}</span>
+                    <span>{r.label}</span>
+                    <small>{r.sub}</small>
+                  </button>
+                ))}
               </div>
             )}
           </div>
         </div>
 
-        {tab === "today" && me && <Today me={me} slots={mySlots} payload={payload} prefs={myPrefs} unseen={unseen} goAlerts={() => setTab("alerts")} onCell={setModal} tick={tick} onPrefs={load} />}
-        {tab === "today" && !me && <div className="card empty"><div className="empty-art">👋</div><h2>Welcome</h2><p className="muted">Choose your name once and this device will remember you. No password needed.</p><button className="btn primary" onClick={() => setPicking(true)}>Choose my name</button></div>}
-        {tab === "week" && me && <MyWeek me={me} slots={mySlots} payload={payload} onCell={setModal} />}
-        {tab === "week" && !me && <div className="card"><p>Pick your name to see your week.</p><button className="btn primary" onClick={() => setPicking(true)}>Choose my name</button></div>}
-        {tab === "sections" && <Sections payload={payload} onCell={setModal} initial={jump?.kind === "section" ? jump.id : undefined} />}
-        {tab === "rooms" && <Rooms payload={payload} onCell={setModal} initial={jump?.kind === "room" ? jump.id : undefined} />}
-        {tab === "students" && <Students />}
-        {tab === "courses" && <Courses payload={payload} onCell={setModal} onFaculty={(id) => go("faculty", id)} initial={jump?.kind === "course" ? jump.id : undefined} />}
-        {tab === "alerts" && <Alerts payload={payload} me={me} seen={seenVersions} seenAt={seenAt} onAck={async (vid) => { if (!me) return; await fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: vid, facultyId: me.id }) }); load(); }} />}
-        {tab === "people" && <People payload={payload} me={me} onCell={setModal} initial={jump?.kind === "faculty" ? jump.id : undefined} />}
+        <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          {tab === "today" && hasIdentity && (
+            <Today
+              me={me}
+              sectionId={activeStudentSection}
+              slots={mySlots}
+              payload={payload}
+              prefs={myPrefs}
+              unseen={unseen}
+              goAlerts={() => pickTab("alerts")}
+              onCell={setModal}
+              tick={tick}
+              onPrefs={load}
+              onSwitchIdentity={() => setPicking(me ? "faculty" : "student")}
+            />
+          )}
+          {tab === "today" && !hasIdentity && (
+            <div className="card empty">
+              <div className="empty-art">👋</div>
+              <h2>Who is checking the timetable?</h2>
+              <p className="muted">Tap your role once and this device remembers it — no password or login needed.</p>
+              <div className="welcome-role-grid">
+                <button type="button" className="welcome-role-btn" onClick={() => setPicking("student")}>
+                  <span className="welcome-role-emoji" aria-hidden="true">🎓</span>
+                  <b>I&apos;m a Student</b>
+                  <small>Pick your class or section (e.g. B1, 26BT01)</small>
+                </button>
+                <button type="button" className="welcome-role-btn" onClick={() => setPicking("faculty")}>
+                  <span className="welcome-role-emoji" aria-hidden="true">👩‍🏫</span>
+                  <b>I&apos;m a Teacher</b>
+                  <small>Pick your name for daily classes &amp; reminders</small>
+                </button>
+              </div>
+              <div className="row" style={{ justifyContent: "center", marginTop: 14 }}>
+                <button type="button" className="btn sm" onClick={() => pickTab("sections")}>Or browse all sections directly →</button>
+              </div>
+            </div>
+          )}
+          {tab === "week" && hasIdentity && <MyWeek me={me} sectionId={activeStudentSection} slots={mySlots} payload={payload} onCell={setModal} />}
+          {tab === "week" && !hasIdentity && (
+            <div className="card empty">
+              <h2>Your weekly timetable</h2>
+              <p className="muted">First pick your student section or teacher name so we know which classes to show here.</p>
+              <div className="row" style={{ justifyContent: "center" }}>
+                <button type="button" className="btn primary" onClick={() => setPicking("student")}>I&apos;m a Student</button>
+                <button type="button" className="btn" onClick={() => setPicking("faculty")}>I&apos;m a Teacher</button>
+                <button type="button" className="btn" onClick={() => pickTab("sections")}>Browse sections</button>
+              </div>
+            </div>
+          )}
+          {tab === "sections" && <Sections payload={payload} onCell={setModal} initial={activeSectionInitial} onSectionChange={(sec) => { if (!me && sec) { setStudentSec(sec); try { localStorage.setItem(SID_KEY, sec); localStorage.setItem(ROLE_KEY, "student"); } catch {} } }} />}
+          {tab === "rooms" && <Rooms payload={payload} onCell={setModal} initial={jump?.kind === "room" ? jump.id : undefined} />}
+          {tab === "students" && <Students />}
+          {tab === "courses" && <Courses payload={payload} onCell={setModal} onFaculty={(id) => go("faculty", id)} initial={jump?.kind === "course" ? jump.id : undefined} />}
+          {tab === "alerts" && <Alerts payload={payload} me={me} seen={seenVersions} seenAt={seenAt} />}
+          {tab === "people" && <People payload={payload} me={me} onCell={setModal} initial={jump?.kind === "faculty" ? jump.id : undefined} />}
+        </div>
 
         <div className="footer">
           Version {payload.version.id} · published {fmtDate(payload.version.publishedAt)} · {payload.site.institute}
           <br />Only the Time Table Committee can publish changes. If something looks wrong, reply to the timetable email.
         </div>
       </div>
-      {picking && <FacultyPicker faculty={data.faculty} onPick={pick} onClose={me ? () => setPicking(false) : undefined} />}
+      {picking && (
+        <FacultyPicker
+          faculty={data.faculty}
+          sections={sectionsList}
+          initialMode={picking}
+          onPick={pickFaculty}
+          onPickStudent={pickStudent}
+          onClose={() => setPicking(false)}
+        />
+      )}
       {modal && <SlotModal slot={modal} data={data} onClose={() => setModal(null)} />}
     </Shell>
   );
 }
 
-/** Changes of the version currently published (sent once, under its id in recentPublishes). */
-function liveChangesOf(p: PublicPayload): Change[] {
-  return p.changes.length ? p.changes : (p.recentPublishes.find((r) => r.id === p.version?.id)?.changes ?? []);
-}
-function initials(name: string) { return name.replace(/^(Dr|Prof|Mr|Ms|Mrs)\.?\s+/i, "").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase(); }
-
-function searchAll(data: NonNullable<PublicPayload["data"]>, q: string) {
-  const l = q.toLowerCase();
-  const out: { kind: "section" | "room" | "faculty" | "course"; id: string; label: string; sub: string }[] = [];
-  for (const f of data.faculty) if (`${f.name} ${f.id} ${f.department ?? ""}`.toLowerCase().includes(l)) out.push({ kind: "faculty", id: f.id, label: f.name, sub: [f.id !== f.name ? f.id : "", f.department, f.designation].filter(Boolean).join(" · ") });
-  const rooms = new Set<string>(), sections = new Map<string, string>(), codes = new Map<string, Slot>();
-  for (const s of data.slots) {
-    if (s.room.toLowerCase().includes(l)) rooms.add(s.room);
-    for (const b of slotBatches(s.batch)) if (b.toLowerCase().includes(l)) sections.set(b, s.semester);
-    if (s.subjectCode.toLowerCase().includes(l) || s.subjectName.toLowerCase().includes(l)) codes.set(s.subjectCode, s);
-  }
-  for (const [b, sem] of [...sections].sort()) out.push({ kind: "section", id: b, label: `Section ${b}`, sub: sem });
-  for (const r of [...rooms].sort()) out.push({ kind: "room", id: r, label: r, sub: `${data.slots.filter((s) => s.room === r).length} periods/week` });
-  for (const s of codes.values()) { const who = [...new Set(data.slots.filter((x) => x.subjectCode === s.subjectCode).flatMap((x) => x.facultyIds))]; out.push({ kind: "course", id: s.subjectCode, label: `${s.subjectCode}${subjectTitle(s.subjectCode, s.subjectName) ? " " + s.subjectName : ""}`, sub: `${s.semester} · ${who.length} faculty: ${who.slice(0, 4).map((id) => facultyName(data, id)).join(", ")}${who.length > 4 ? "…" : ""}` }); }
-  return out.slice(0, 12);
-}
-
 function Shell({ children, site, right }: { children: React.ReactNode; site?: PublicPayload["site"]; right?: React.ReactNode }) {
   return (
     <>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand">
-            <div className="brand-mark">TT</div>
-            <div><div className="brand-title">JUIT Timetable</div><div className="sub">{site?.department ?? "JUIT Solan"}</div></div>
-          </div>
-          <div className="topbar-actions">{right}</div>
-        </div>
-      </header>
+      <Topbar
+        eyebrow="JUIT · Timetable"
+        title={<div className="brand-title">JUIT Timetable</div>}
+        subtitle={site?.department ?? "JUIT Solan"}
+        right={right}
+      />
       {children}
-      <ThemeToggle />
     </>
-  );
-}
-
-function minutesUntil(hhmm: string, now: string) {
-  const [h1, m1] = hhmm.split(":").map(Number), [h2, m2] = now.split(":").map(Number);
-  return h1 * 60 + m1 - (h2 * 60 + m2);
-}
-
-function Today({ me, slots, payload, prefs, unseen, goAlerts, onCell, tick, onPrefs }: { me: Faculty; slots: Slot[]; payload: PublicPayload; prefs?: Prefs; unseen: number; goAlerts: () => void; onCell: (s: Slot) => void; tick: number; onPrefs: () => void }) {
-  void tick;
-  const day = todayDay();
-  const now = nowHHMM();
-  const todays = day ? slots.filter((s) => s.day === day).sort((a, b) => a.period - b.period) : [];
-  const current = todays.find((s) => (s.start ?? "") <= now && (s.end ?? "99") > now);
-  const next = todays.find((s) => (s.start ?? "99") > now);
-  const site = payload.site;
-  const ics = `${site.url.replace(/\/$/, "")}/api/ics/${me.id}`;
-  const activeAnns = payload.announcements.filter((a) => audienceIncludes(a, me, payload)).slice(0, 3);
-  const remaining = todays.filter((s) => (s.end ?? "99") > now).length;
-
-  return (
-    <div className="grid two">
-      <div className="stack">
-        {unseen > 0 && <div className="notice warn row between"><span><b>{unseen} timetable update{unseen > 1 ? "s" : ""}</b> you haven't seen yet.</span><button className="btn sm" onClick={goAlerts}>View alerts</button></div>}
-        {activeAnns.map((a) => <div key={a.id} className="notice info"><b>{a.title}</b><div className="small" style={{ whiteSpace: "pre-wrap" }}>{a.body}</div></div>)}
-
-        {day && todays.length > 0 && (
-          <div className="now-strip">
-            {current ? (
-              <div className="now-item"><span className="now-label">Now</span><b>{current.subjectCode}</b> in <b>{current.room}</b> · ends {current.end}</div>
-            ) : next ? (
-              <div className="now-item"><span className="now-label">Next</span><b>{next.subjectCode}</b> in <b>{next.room}</b> at {next.start} · in {minutesUntil(next.start!, now)} min</div>
-            ) : (
-              <div className="now-item"><span className="now-label done">Done</span>All {todays.length} classes finished for today.</div>
-            )}
-            {next && current && <div className="now-item quiet">Then {next.subjectCode} at {next.start} in {next.room}</div>}
-          </div>
-        )}
-
-        <div className="card">
-          <div className="row between">
-            <h2>{day ? `Today, ${day}` : "Sunday"}</h2>
-            <div className="row">
-              {day && remaining > 0 && remaining < todays.length && <span className="pill light">{remaining} left</span>}
-              <DownloadButton kind="faculty" id={me.id} label="Download my week" />
-            </div>
-          </div>
-          {!day && <p className="muted">No classes on Sunday. Your week is in the next tab.</p>}
-          {day && todays.length === 0 && <p className="muted">No classes today. Enjoy the free day.</p>}
-          <div className="stack" style={{ marginTop: 10 }}>
-            {todays.map((s) => (
-              <div key={s.key} className={`today-item ${s === current ? "live" : s === next ? "next" : (s.end ?? "99") <= now ? "past" : ""}`} onClick={() => onCell(s)} style={{ cursor: "pointer" }}>
-                <div className="time">{s.start}<small>P{s.period} · to {s.end}</small></div>
-                <div className="what"><b>{s.subjectCode}{subjectTitle(s.subjectCode, s.subjectName) ? ` ${s.subjectName}` : ""}</b><span>{slotLabel(s)} · {s.type}{s.facultyIds.length > 1 ? ` · with ${s.facultyIds.filter((id) => id !== me.id).map((id) => facultyName(payload.data!, id)).join(", ")}` : ""}{s.notes ? ` · ${s.notes}` : ""}</span></div>
-                <div className="room-chip">{s.room}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <ReminderCard me={me} prefs={prefs} payload={payload} onSaved={onPrefs} />
-      </div>
-
-      <div className="stack">
-        <div className="card">
-          <h3>This semester</h3>
-          <div className="grid stats">
-            <div className="stat"><div className="n">{slots.length}</div><div className="l">periods / week</div></div>
-            <div className="stat"><div className="n">{slots.filter((s) => s.type === "Lecture").length}</div><div className="l">lectures</div></div>
-            <div className="stat"><div className="n">{slots.filter((s) => s.type === "Lab").length}</div><div className="l">labs</div></div>
-            <div className="stat"><div className="n">{slots.filter((s) => s.type === "Tutorial").length}</div><div className="l">tutorials</div></div>
-          </div>
-          <div className="table-wrap" style={{ marginTop: 12 }}>
-            <table><thead><tr><th>Course</th><th>Group</th><th>Type</th><th>Per week</th></tr></thead>
-              <tbody>{groupSubjects(slots).map((g) => <tr key={g.k}><td><b>{g.code}</b> {subjectTitle(g.code, g.name)}</td><td>{g.cls}</td><td>{g.type}</td><td>{g.n}</td></tr>)}</tbody></table>
-          </div>
-        </div>
-        <div className="card">
-          <h3>Keep it with you</h3>
-          <div className="stack small">
-            <div className="row between"><span>Calendar subscription (Google / Outlook / iPhone). Updates itself when the timetable changes.</span><CopyButton text={ics} label="Copy link" /></div>
-            <code className="small" style={{ wordBreak: "break-all" }}>{ics}</code>
-            <div className="row between"><span>Your personal link to this page</span><CopyButton text={`${site.url.replace(/\/$/, "")}/?f=${me.id}`} label="Copy" /></div>
-            <div className="row" data-print-action><button className="btn sm" onClick={() => window.print()}>Print my week</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ReminderCard({ me, prefs, payload, onSaved }: { me: Faculty; prefs?: Prefs; payload: PublicPayload; onSaved: () => void }) {
-  const { base, admin } = useSpace();
-  const [busy, setBusy] = useState(false);
-  const daily = prefs?.dailyReminder ?? true;
-  const changes = prefs?.changeEmails ?? true;
-  const s = payload.settings;
-  const hour = `${String(s.reminderHour).padStart(2, "0")}:00`;
-  const save = async (patch: Partial<Prefs>) => {
-    setBusy(true);
-    try { await fetch(`${base}/api/prefs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ facultyId: me.id, ...patch }) }); onSaved(); } finally { setBusy(false); }
-  };
-  return (
-    <div className="card" id="reminders">
-      <h3>Email reminders</h3>
-      {!me.email && <div className="notice warn small" style={{ marginBottom: 8 }}>No email address is on file for you. Ask the Time Table Committee to add it; your settings below take effect once it is.</div>}
-      {me.email && <p className="muted small" style={{ margin: "0 0 8px" }}>Sent to <b>{me.email}</b>.</p>}
-      <label className="toggle-row">
-        <span><b>Morning reminder</b><small>Your classes for the day, at {hour} on teaching days. Nothing is sent on days you have no classes.</small></span>
-        <input type="checkbox" className="toggle" checked={daily} disabled={busy || !s.reminderEnabled} onChange={(e) => save({ dailyReminder: e.target.checked })} />
-      </label>
-      <label className="toggle-row">
-        <span><b>Change alerts</b><small>An email whenever one of your classes is moved, reassigned or changes room.</small></span>
-        <input type="checkbox" className="toggle" checked={changes} disabled={busy} onChange={(e) => save({ changeEmails: e.target.checked })} />
-      </label>
-      {!s.reminderEnabled && <p className="muted small">The office has paused morning reminders for everyone.</p>}
-    </div>
-  );
-}
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [state, setState] = useState<"idle" | "done" | "fail">("idle");
-  const flash = (s: "done" | "fail") => { setState(s); setTimeout(() => setState("idle"), 1800); };
-  return <button className="btn sm" onClick={() => { (navigator.clipboard?.writeText(text) ?? Promise.reject()).then(() => flash("done")).catch(() => flash("fail")); }}>{state === "done" ? "Copied" : state === "fail" ? "Select & copy the text" : label}</button>;
-}
-
-function groupSubjects(slots: Slot[]) {
-  const m = new Map<string, { k: string; code: string; name: string; cls: string; type: string; n: number }>();
-  for (const s of slots) { const k = `${s.subjectCode}|${s.semester}|${s.section}|${s.type}|${s.batch ?? ""}`; const g = m.get(k) ?? { k, code: s.subjectCode, name: s.subjectName, cls: `${s.semester}${s.section ? " " + s.section : ""}${s.batch ? " · " + batchLabel(s.batch) : ""}`, type: s.type, n: 0 }; g.n++; m.set(k, g); }
-  return [...m.values()].sort((a, b) => a.cls.localeCompare(b.cls) || a.code.localeCompare(b.code));
-}
-
-function audienceIncludes(a: Announcement, me: Faculty | null, payload: PublicPayload) {
-  if (a.audience.kind === "all") return true;
-  if (!me) return false;
-  if (a.audience.kind === "faculty") return a.audience.ids.includes(me.id);
-  const sem = a.audience.semester;
-  return payload.data?.slots.some((s) => s.semester === sem && s.facultyIds.includes(me.id)) ?? false;
-}
-
-function MyWeek({ me, slots, payload, onCell }: { me: Faculty; slots: Slot[]; payload: PublicPayload; onCell: (s: Slot) => void }) {
-  const changed = changedKeys(liveChangesOf(payload).filter((c) => c.affectedFacultyIds.includes(me.id)));
-  return (
-    <div className="card">
-      <div className="row between">
-        <h2>{me.name} — weekly timetable</h2>
-        <div className="row"><span className="muted small">{slots.length} periods{changed.size > 0 ? ` · ${changed.size} changed in the latest publish (outlined)` : ""}</span><DownloadButton kind="faculty" id={me.id} label="Download my timetable" /></div>
-      </div>
-      <TimetableGrid slots={slots} periods={payload.data!.periods} mode="faculty" changed={changed} onCell={onCell} />
-      <p className="muted small" style={{ marginTop: 8 }}>Tap a class for room, co-faculty and notes. Blue = lecture, green = lab, amber = tutorial. The download has the same grid plus the TTC's one-row “Faculty view” format.</p>
-    </div>
-  );
-}
-
-function Sections({ payload, onCell, initial }: { payload: PublicPayload; onCell: (s: Slot) => void; initial?: string }) {
-  const data = payload.data!;
-  const sections = useMemo(() => allSections(data), [data]);
-  const [sel, setSel] = useState(initial ?? sections[0]?.id ?? "");
-  useEffect(() => { if (initial) setSel(initial); }, [initial]);
-  const slots = data.slots.filter((s) => slotBatches(s.batch).includes(sel));
-  const changed = changedKeys(liveChangesOf(payload));
-  const info = sections.find((x) => x.id === sel);
-  const sem = data.semesters.find((s) => s.name === info?.group.split(",")[0].trim());
-  const groups = [...new Set(sections.map((x) => x.group))];
-  return (
-    <div className="card">
-      <div className="row between">
-        <h2>Section timetable</h2>
-        <div className="row">
-          <SearchSelect id="section-select" value={sel} onChange={setSel} width={240} placeholder="Search section, e.g. 26BT27" ariaLabel="Section"
-            options={groups.flatMap((g) => sections.filter((x) => x.group === g).map((x) => ({ value: x.id, label: x.id, sub: `${x.load}/wk`, group: g })))} />
-          <DownloadButton kind="section" id={sel} label="Download" />
-          <button className="btn sm" data-print-action onClick={() => window.print()}>Print</button>
-        </div>
-      </div>
-      <p className="muted small">Section <b>{sel}</b>{info ? ` · ${info.group}` : ""}{sem ? ` · ${sem.startDate} to ${sem.endDate}${sem.examWindow ? ` · Exams ${sem.examWindow}` : ""}` : ""} · {slots.length} periods/week. Where several electives run in one slot, each is shown; students take one.</p>
-      <TimetableGrid slots={slots} periods={data.periods} mode="class" changed={changed} onCell={onCell} />
-      <div className="table-wrap" style={{ marginTop: 12 }}>
-        <table><thead><tr><th>Code</th><th>Course</th><th>Type</th><th>Faculty</th><th>Per week</th></tr></thead>
-          <tbody>{groupByCode(slots).map((g) => <tr key={g.k}><td><b>{g.code}</b></td><td>{subjectTitle(g.code, g.name)}</td><td>{g.type}</td><td>{g.fac.map((id) => facultyName(data, id)).join(", ")}</td><td>{g.n}</td></tr>)}</tbody></table>
-      </div>
-    </div>
-  );
-}
-function groupByCode(slots: Slot[]) {
-  const m = new Map<string, { k: string; code: string; name: string; type: string; fac: string[]; n: number }>();
-  for (const s of slots) { const k = `${s.subjectCode}|${s.type}`; const g = m.get(k) ?? { k, code: s.subjectCode, name: s.subjectName, type: s.type, fac: [], n: 0 }; g.n++; for (const f of s.facultyIds) if (!g.fac.includes(f)) g.fac.push(f); m.set(k, g); }
-  return [...m.values()].sort((a, b) => a.code.localeCompare(b.code));
-}
-
-function Rooms({ payload, onCell, initial }: { payload: PublicPayload; onCell: (s: Slot) => void; initial?: string }) {
-  const data = payload.data!;
-  const rooms = useMemo(() => [...new Set(data.slots.map((s) => s.room))].sort(), [data]);
-  const [room, setRoom] = useState(initial ?? rooms[0] ?? "");
-  useEffect(() => { if (initial) setRoom(initial); }, [initial]);
-  const slots = data.slots.filter((s) => s.room === room);
-  const total = data.periods.filter((p) => !p.isBreak).length * DAYS.length;
-  const busy = new Set(slots.map((s) => `${s.day}|${s.period}`)).size;
-  return (
-    <div className="card">
-      <div className="row between">
-        <h2>Room timetable</h2>
-        <div className="row">
-          <SearchSelect id="room-select" value={room} onChange={setRoom} width={200} placeholder="Search room, e.g. CR05" ariaLabel="Room"
-            options={rooms.map((r) => ({ value: r, label: r, sub: `${data.slots.filter((s) => s.room === r).length}/wk` }))} />
-          <span className="pill light">{busy} of {total} periods used</span>
-          <DownloadButton kind="room" id={room} label="Download" />
-        </div>
-      </div>
-      <TimetableGrid slots={slots} periods={data.periods} mode="room" changed={changedKeys(liveChangesOf(payload))} onCell={onCell} />
-      <p className="muted small" style={{ marginTop: 8 }}>Empty cells are free periods for this room — useful for extra classes and make-up sessions.</p>
-    </div>
-  );
-}
-
-/** Student lists: tick one or more batches and download them as one Excel workbook. */
-function Students() {
-  const { base, admin } = useSpace();
-  const [info, setInfo] = useState<{ ok: boolean; error?: string; updatedAt?: string | null; total?: number; batches: { year: string; batch: string; students: number }[] } | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [q, setQ] = useState("");
-  useEffect(() => { fetch(`${base}/api/students?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json()).then(setInfo).catch((e) => setInfo({ ok: false, error: String(e), batches: [] })); }, [base]);
-  const years = useMemo(() => { const m = new Map<string, { batch: string; students: number }[]>(); for (const b of info?.batches ?? []) m.set(b.year, [...(m.get(b.year) ?? []), b]); return [...m]; }, [info]);
-  const toggle = (b: string) => setPicked((p) => { const n = new Set(p); n.has(b) ? n.delete(b) : n.add(b); return n; });
-  const setMany = (bs: string[], on: boolean) => setPicked((p) => { const n = new Set(p); for (const b of bs) on ? n.add(b) : n.delete(b); return n; });
-  const count = (info?.batches ?? []).filter((b) => picked.has(b.batch)).reduce((a, b) => a + b.students, 0);
-  const sel = [...picked].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const href = `${base}/api/students?batches=${encodeURIComponent(sel.join(","))}`;
-  const match = (b: string) => !q || b.toLowerCase().includes(q.toLowerCase());
-  if (!info) return <div className="card muted">Loading batches…</div>;
-  return (
-    <div className="card">
-      <div className="row between" style={{ flexWrap: "wrap", gap: 8 }}>
-        <div><h2>Students by batch</h2><p className="muted small" style={{ margin: "4px 0 0" }}>Tick the batches you need — one Excel file with a sheet per batch (enrollment no, name, email){info.total ? ` · ${info.total.toLocaleString("en-IN")} students in ${info.batches.length} batches` : ""}{info.updatedAt ? ` · list ${(info as any).builtIn ? "as of" : "updated"} ${(info as any).builtIn ? info.updatedAt : fmtDate(info.updatedAt)}` : ""}.</p></div>
-        <div className="row" style={{ gap: 8 }}>
-          <input type="search" placeholder="Filter batches…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 160 }} />
-          <a className={`btn sm primary ${sel.length ? "" : "disabled"}`} href={sel.length ? href : undefined} download data-export={sel.length ? "students" : undefined} data-export-id={sel.join(",")} aria-disabled={!sel.length} onClick={(e) => { if (!sel.length) e.preventDefault(); }}>⬇ Download {sel.length ? `${sel.length} batch${sel.length === 1 ? "" : "es"} · ${count} students` : "— pick batches"}</a>
-          {sel.length > 0 && <button className="btn sm" onClick={() => setPicked(new Set())}>Clear</button>}
-        </div>
-      </div>
-      {!info.ok && <div className="notice bad small" style={{ marginTop: 10 }}>{info.error}</div>}
-      {info.ok && info.batches.length === 0 && <div className="notice small" style={{ marginTop: 10 }}>No student list has been uploaded yet. TTC: open <a href={admin}>Admin → People → Student lists by batch</a> and upload the batch workbook once; the batches appear here immediately.</div>}
-      {years.map(([year, bs]) => {
-        const shown = bs.filter((b) => match(b.batch)); if (!shown.length) return null;
-        const allOn = shown.every((b) => picked.has(b.batch));
-        return (
-          <div key={year} style={{ marginTop: 14 }}>
-            <div className="row between"><h3 style={{ margin: 0 }}>{year} <span className="muted small">· {bs.length} batches · {bs.reduce((a, b) => a + b.students, 0)} students</span></h3><button className="btn sm" onClick={() => setMany(shown.map((b) => b.batch), !allOn)}>{allOn ? "Unselect all" : "Select all"}</button></div>
-            <div className="batch-grid">
-              {shown.map((b) => <label key={b.batch} className={`batch ${picked.has(b.batch) ? "on" : ""}`}><input type="checkbox" checked={picked.has(b.batch)} onChange={() => toggle(b.batch)} /><b>{b.batch}</b><span className="muted small">{b.students}</span></label>)}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Who teaches what: pick a course by code or name and see every faculty member taking it, with their sections, rooms and periods. */
-function Courses({ payload, onCell, onFaculty, initial }: { payload: PublicPayload; onCell: (s: Slot) => void; onFaculty: (id: string) => void; initial?: string }) {
-  const data = payload.data!;
-  const courses = useMemo(() => {
-    const m = new Map<string, { code: string; name: string; semesters: Set<string>; slots: Slot[] }>();
-    for (const s of data.slots) { const e = m.get(s.subjectCode) ?? { code: s.subjectCode, name: s.subjectName, semesters: new Set(), slots: [] }; e.semesters.add(s.semester); e.slots.push(s); if (!subjectTitle(e.code, e.name) && subjectTitle(s.subjectCode, s.subjectName)) e.name = s.subjectName; m.set(s.subjectCode, e); }
-    return [...m.values()].sort((a, b) => a.code.localeCompare(b.code));
-  }, [data]);
-  const [code, setCode] = useState(initial ?? courses[0]?.code ?? "");
-  useEffect(() => { if (initial) setCode(initial); }, [initial]);
-  const course = courses.find((c) => c.code === code);
-  const byFaculty = useMemo(() => {
-    const m = new Map<string, Slot[]>();
-    for (const s of course?.slots ?? []) for (const id of s.facultyIds) m.set(id, [...(m.get(id) ?? []), s]);
-    return [...m].map(([id, ss]) => ({ id, name: facultyName(data, id), dept: data.faculty.find((f) => f.id === id)?.department, slots: ss })).sort((a, b) => b.slots.length - a.slots.length || a.name.localeCompare(b.name));
-  }, [course, data]);
-  const options = courses.map((c) => ({ value: c.code, label: `${c.code}${subjectTitle(c.code, c.name) ? " · " + c.name : ""}`, sub: `${[...c.semesters].join(", ")} · ${new Set(c.slots.flatMap((s) => s.facultyIds)).size} faculty`, group: [...c.semesters][0] }));
-  return (
-    <div className="card">
-      <div className="row between" style={{ flexWrap: "wrap", gap: 8 }}>
-        <h2>Who teaches a course</h2>
-        <SearchSelect id="course-select" value={code} onChange={setCode} width={360} placeholder="Search by course code or name…" ariaLabel="Course" options={options} />
-      </div>
-      {course && (
-        <>
-          <p className="muted small" style={{ margin: "6px 0 12px" }}><b>{course.code}</b>{subjectTitle(course.code, course.name) ? ` — ${course.name}` : ""} · {[...course.semesters].join(", ")} · {course.slots.length} periods/week · {byFaculty.length} faculty</p>
-          {byFaculty.length === 0 && <div className="muted small">No faculty assigned yet (TBA).</div>}
-          <div className="grid cards">
-            {byFaculty.map((f) => {
-              const types = [...new Set(f.slots.map((s) => s.type))];
-              const sections = [...new Set(f.slots.flatMap((s) => slotBatches(s.batch)))];
-              const rooms = [...new Set(f.slots.map((s) => s.room))];
-              return (
-                <div key={f.id} className="person">
-                  <div className="row between"><div><b>{f.name}</b>{f.name !== f.id && <span className="muted small"> · {f.id}</span>}{f.dept && <div className="muted small">{f.dept}</div>}</div><span className="pill info">{f.slots.length}/wk</span></div>
-                  <div className="small" style={{ marginTop: 6 }}>{types.map((t) => <span key={t} className={`pill light`} style={{ marginRight: 4 }}>{t}</span>)}</div>
-                  <div className="muted small" style={{ marginTop: 6 }}>Sections: {sections.length ? sections.join(", ") : "—"}</div>
-                  <div className="muted small">Rooms: {rooms.join(", ")}</div>
-                  <div className="small" style={{ marginTop: 6 }}>{f.slots.slice().sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.period - b.period).map((s) => <button key={s.key} className="linkish" onClick={() => onCell(s)}>{s.day} P{s.period}</button>)}</div>
-                  <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => onFaculty(f.id)}>Full timetable</button></div>
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function Alerts({ payload, me, seen, seenAt, onAck }: { payload: PublicPayload; me: Faculty | null; seen: Set<number>; seenAt: Map<number, string>; onAck: (versionId: number) => void }) {
-  const [filter, setFilter] = useState<"mine" | "all">(me ? "mine" : "all");
-  const anns = payload.announcements.filter((a) => filter === "all" || audienceIncludes(a, me, payload));
-  const pubs = payload.recentPublishes.map((p) => ({ ...p, shown: filter === "mine" && me ? p.changes.filter((c) => c.affectedFacultyIds.includes(me.id)) : p.changes })).filter((p) => p.changes.length === 0 || p.shown.length > 0 || filter === "all");
-  return (
-    <div className="stack">
-      <div className="row between">
-        <h2>Alerts</h2>
-        <div className="tabs" style={{ margin: 0 }}>
-          <button className={`tab ${filter === "mine" ? "active" : ""}`} onClick={() => setFilter("mine")} disabled={!me}>Mine</button>
-          <button className={`tab ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>Department-wide</button>
-        </div>
-      </div>
-      {anns.map((a) => (
-        <div key={"a" + a.id} className="alert-group">
-          <div className="alert-head"><b>Announcement · {a.title}</b><span className="muted small">{fmtDate(a.createdAt)}</span></div>
-          <div className="alert-item" style={{ whiteSpace: "pre-wrap" }}>{a.body}</div>
-        </div>
-      ))}
-      {pubs.map((p) => {
-        const mineAffected = me && (p.changes.length === 0 || p.changes.some((c) => c.affectedFacultyIds.includes(me.id)));
-        return (
-          <div key={p.id} className="alert-group">
-            <div className="alert-head">
-              <div><b>Timetable version {p.id}</b> <span className="muted small">· {fmtDate(p.publishedAt)} · {p.changes.length === 0 ? "first publish of the semester" : `${p.changes.length} change${p.changes.length > 1 ? "s" : ""}${filter === "mine" ? `, ${p.shown.length} affecting you` : ""}`}</span></div>
-              {me && mineAffected && (seen.has(p.id) ? <span className="pill good" title="Marked automatically when you opened your timetable">✓ Seen · {fmtDate(seenAt.get(p.id) ?? "")}</span> : <span className="pill warn">Marking as seen…</span>)}
-            </div>
-            {p.note && <div className="alert-note"><b>TTC note:</b> {p.note}</div>}
-            {p.shown.slice(0, 60).map((c) => <ChangeRow key={c.id} c={c} mine={!!me && c.affectedFacultyIds.includes(me.id)} />)}
-            {p.shown.length > 60 && <div className="alert-item muted small">…and {p.shown.length - 60} more.</div>}
-          </div>
-        );
-      })}
-      {anns.length === 0 && pubs.length === 0 && <div className="card empty"><div className="empty-art">✓</div><p className="muted">Nothing here yet. Changes to your classes and office announcements will appear here.</p></div>}
-    </div>
-  );
-}
-
-const CHANGE_LABEL: Record<Change["type"], string> = { added: "New", removed: "Removed", moved: "Moved", reassigned: "Reassigned", room_changed: "Room", details_changed: "Details", grid_changed: "Timing" };
-export function ChangeRow({ c, mine }: { c: Change; mine?: boolean }) {
-  return <div className={`alert-item ${mine ? "mine" : ""}`}><span className={`chg ${c.type}`}>{CHANGE_LABEL[c.type]}</span><span>{c.text}</span></div>;
-}
-
-function People({ payload, me, onCell, initial }: { payload: PublicPayload; me: Faculty | null; onCell: (s: Slot) => void; initial?: string }) {
-  const data = payload.data!;
-  const [q, setQ] = useState("");
-  const [sel, setSel] = useState<string[]>(me ? [me.id] : []);
-  const [view, setView] = useState<string | null>(initial ?? null);
-  useEffect(() => { if (initial) setView(initial); }, [initial]);
-  const list = data.faculty.filter((f) => `${f.name} ${f.designation ?? ""} ${f.id} ${f.department ?? ""}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
-  const load = (id: string) => data.slots.filter((s) => s.facultyIds.includes(id)).length;
-  const busy = new Set(data.slots.filter((s) => s.facultyIds.some((id) => sel.includes(id))).map((s) => `${s.day}|${s.period}`));
-  const free = DAYS.map((d) => ({ d, periods: data.periods.filter((p) => !p.isBreak && !busy.has(`${d}|${p.number}`)).map((p) => p.number) }));
-  const viewing = view ? data.faculty.find((f) => f.id === view) : null;
-  return (
-    <div className="grid two">
-      <div className="card">
-        <div className="row between"><h2>Faculty directory</h2><input type="search" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 200 }} /></div>
-        <p className="muted small" style={{ margin: "4px 0 8px" }}>Tick people to find periods when all of them are free.</p>
-        <div className="table-wrap">
-          <table><thead><tr><th></th><th>Name</th><th>Load</th><th>Contact</th><th></th></tr></thead>
-            <tbody>{list.map((f) => (
-              <tr key={f.id}>
-                <td><input type="checkbox" checked={sel.includes(f.id)} onChange={(e) => setSel(e.target.checked ? [...sel, f.id] : sel.filter((x) => x !== f.id))} title="Include in free-slot finder" /></td>
-                <td><b>{f.name}</b><div className="muted small">{[f.id !== f.name ? f.id : "", f.department, f.designation, f.role !== "Faculty" ? f.role : "", f.onLeave ? "on leave" : ""].filter(Boolean).join(" · ")}</div></td>
-                <td>{load(f.id)}/wk</td>
-                <td className="small">{f.email ? <a href={`mailto:${f.email}`}>{f.email}</a> : <span className="muted">—</span>}{f.phone ? <div>{f.phone}</div> : null}</td>
-                <td><button className="btn sm" onClick={() => setView(f.id)}>Timetable</button></td>
-              </tr>
-            ))}</tbody></table>
-        </div>
-      </div>
-      <div className="stack">
-        {viewing && (
-          <div className="card">
-            <div className="row between"><h2>{viewing.name}</h2><div className="row"><DownloadButton kind="faculty" id={viewing.id} label="Download" /><button className="btn sm" onClick={() => setView(null)}>Close</button></div></div>
-            <TimetableGrid slots={data.slots.filter((s) => s.facultyIds.includes(viewing.id))} periods={data.periods} mode="faculty" onCell={onCell} />
-          </div>
-        )}
-        <div className="card">
-          <h2>Common free periods</h2>
-          {sel.length === 0 ? <p className="muted">Nobody selected. Tick names in the directory.</p> : (
-            <div className="table-wrap"><table><thead><tr><th>Day</th><th>Free for {sel.map((id) => facultyName(data, id).split(" ").slice(-1)[0]).join(", ")}</th></tr></thead>
-              <tbody>{free.map((r) => <tr key={r.d}><td><b>{r.d}</b></td><td>{r.periods.length ? r.periods.map((p) => `P${p}`).join(", ") : <span className="muted">none</span>}</td></tr>)}</tbody></table></div>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }

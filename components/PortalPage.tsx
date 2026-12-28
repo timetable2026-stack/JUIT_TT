@@ -37,31 +37,39 @@ export async function PortalPage({ space = DEFAULT_SPACE }: { space?: Space } = 
   }
   const d = payload.data;
   const sem = d?.semesters[0];
-  const fmt = (iso?: string) => (iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "");
+  const fmt = (iso?: string) => (iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "");
+  const banner = (
+    <section className="seo-banner" aria-label="Semester overview">
+      <h1 className="sr-only">JUIT Timetable{space.id ? ` (${space.label})` : ""} — Jaypee University of Information Technology, Solan</h1>
+      <div className="seo-banner-copy">
+        <div className="seo-banner-title">
+          {space.id ? space.label : "Semester Schedule"}
+          {payload.version?.id ? <span className="pill light" style={{ fontSize: 11, padding: "2px 8px" }}>v{payload.version.id}</span> : null}
+        </div>
+        <p className="seo-banner-sub">
+          {d && sem
+            ? `JUIT Solan · ${fmt(sem.startDate)} – ${fmt(sem.endDate)}`
+            : "Jaypee University of Information Technology, Solan"}
+        </p>
+      </div>
+    </section>
+  );
   return (
     <>
       <SplashScreen />
-      <section className="seo-intro" aria-label="About this timetable">
-        <h1>JUIT Timetable — Time Table Committee{space.id ? ` (${space.label})` : ""}</h1>
-        <p>
-          {d && sem
-            ? `Class timetable of Jaypee University of Information Technology, Solan for ${fmt(sem.startDate)} to ${fmt(sem.endDate)}: ${d.slots.length.toLocaleString("en-IN")} classes across ${d.semesters.map((s) => s.name).join(", ")}, ${d.faculty.length} faculty, ${allSections(d).length} sections and ${allRooms(d).length} rooms. Version ${payload.version?.id}, published by the Time Table Committee.`
-            : "Official class timetable of Jaypee University of Information Technology, Solan, published by the Time Table Committee. The current semester's timetable will appear here as soon as it is published."}
-        </p>
-      </section>
       <main id="main">
-        <Portal initial={payload} base={space.portal} adminPath={space.admin} />
+        <Portal initial={payload} base={space.portal} adminPath={space.admin} banner={banner} />
       </main>
       {d && !space.id && (
-        <>
-          <div className="container"><BrowseIndex data={d} /></div>
-          <section className="container faq" aria-labelledby="faq-h">
+        <div className="container">
+          <BrowseIndex data={d} />
+          <section className="faq" aria-labelledby="faq-h">
             <h2 id="faq-h">Frequently asked questions</h2>
             {FAQ.map((f) => <details key={f.q}><summary>{f.q}</summary><p>{f.a}</p></details>)}
           </section>
           <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) }) }} />
           <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@type": "Dataset", name: `JUIT Solan class timetable — ${sem ? `${fmt(sem.startDate)} to ${fmt(sem.endDate)}` : "current semester"}`, description: `Complete class timetable of Jaypee University of Information Technology, Solan: ${d.slots.length} classes, ${d.faculty.length} faculty, ${allSections(d).length} sections, ${allRooms(d).length} rooms. Version ${payload.version?.id}.`, url: siteConfig().url, creator: { "@type": "Organization", name: "Time Table Committee, JUIT Solan" }, dateModified: payload.version?.publishedAt, license: "https://www.juit.ac.in", isAccessibleForFree: true, distribution: [{ "@type": "DataDownload", encodingFormat: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentUrl: `${siteConfig().url}/api/export?kind=section&id=all` }] }) }} />
-        </>
+        </div>
       )}
     </>
   );

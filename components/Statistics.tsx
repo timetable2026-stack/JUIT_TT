@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Stats } from "@/lib/stats";
 import { SearchSelect } from "./SearchSelect";
-import { useSpace } from "./shared";
+import { CardSkeleton, useSpace } from "./shared";
 
 async function api<T>(url: string): Promise<T> { const r = await fetch(url); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? `Request failed (${r.status})`); return j as T; }
 
@@ -26,7 +26,7 @@ export function Statistics({ src, heading }: { src?: string; heading?: string } 
   }, [st, q, dept, sort, dir]);
 
   if (err) return <div className="card"><div className="notice bad">{err}</div></div>;
-  if (!st) return <div className="card muted"><span className="spinner" /> Working out the statistics…</div>;
+  if (!st) return <CardSkeleton rows={4} />;
   const o = st.overall;
   const maxDept = Math.max(...st.departments.map((d) => d.avg), 1);
   const maxBucket = Math.max(...st.distribution.map((b) => b.count), 1);

@@ -3,7 +3,7 @@
 // the TTC's own replies in the thread; ticked off once the timetable reflects it.
 import { useEffect, useMemo, useState } from "react";
 import type { MailRequest } from "@/lib/types";
-import { fmtDate, useSpace } from "./shared";
+import { CardSkeleton, fmtDate, useSpace } from "./shared";
 import { SearchSelect } from "./SearchSelect";
 
 interface Payload { ok: boolean; configured: boolean; account: string | null; sync: { at?: string; error?: string; added?: number } | null; requests: MailRequest[]; liveVersionId: number | null; faculty: { id: string; name: string; email: string }[]; error?: string }
@@ -47,7 +47,7 @@ export function Requests({ onCount }: { onCount?: (pending: number) => void }) {
   const sender = (r: MailRequest) => { const f = r.facultyId ? facById.get(r.facultyId) : null; return f ? `${f.name && f.name !== f.id ? f.name : f.id}${f.name !== f.id ? ` (${f.id})` : ""}` : r.fromName || r.fromEmail; };
   const replyHref = (r: MailRequest) => `mailto:${encodeURIComponent(r.fromEmail)}?subject=${encodeURIComponent(/^re:/i.test(r.subject) ? r.subject : `Re: ${r.subject}`)}`;
 
-  if (!data && !err) return <div className="card muted">Reading the TTC mailbox…</div>;
+  if (!data && !err) return <CardSkeleton rows={3} />;
   return (
     <>
       <div className="card">
