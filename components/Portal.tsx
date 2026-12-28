@@ -13,6 +13,21 @@ const TABS: [Tab, string][] = [["today", "Today"], ["week", "My week"], ["sectio
 
 const TAB_KEY = "tt_tab";
 
+/* Crisp minimal inline icons (no external dependencies) */
+function NavIcon({ tab }: { tab: Tab }) {
+  const props = { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.85, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+  switch (tab) {
+    case "today": return <svg {...props}><rect x="3" y="4" width="18" height="17" rx="3" /><path d="M8 2v4M16 2v4M3 10h18M9 15h.01" /></svg>;
+    case "week": return <svg {...props}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11M15 9v11" /></svg>;
+    case "sections": return <svg {...props}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>;
+    case "rooms": return <svg {...props}><path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16M9 21v-5h6v5M9 8h1M14 8h1M9 12h1M14 12h1M2 21h20" /></svg>;
+    case "courses": return <svg {...props}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V5a2 2 0 0 1 2-2h14v18H6.5A2.5 2.5 0 0 1 4 19.5Z" /></svg>;
+    case "students": return <svg {...props}><path d="M22 10 12 5 2 10l10 5 10-5Z" /><path d="M6 12v5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5" /></svg>;
+    case "alerts": return <svg {...props}><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>;
+    case "people": return <svg {...props}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>;
+  }
+}
+
 /** `base` = API prefix of this copy of the system ("" for the original, "/2026" for the current semester). */
 export function Portal({ initial, base = "", adminPath = "/admin" }: { initial?: PublicPayload | null; base?: string; adminPath?: string } = {}) {
   return <SpaceCtx.Provider value={{ base, admin: adminPath }}><PortalInner initial={initial} /></SpaceCtx.Provider>;
@@ -29,6 +44,7 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
   const [tick, setTick] = useState(0);
   const [search, setSearch] = useState("");
   const [jump, setJump] = useState<{ kind: "section" | "room" | "faculty" | "course"; id: string } | null>(null);
+  const [navOpen, setNavOpen] = useState(false);
 
   const load = () => fetch(`${base}/api/timetable`, { cache: "no-store" }).then((r) => r.json()).then(setPayload).catch((e) => setError(String(e)));
   useEffect(() => {
@@ -77,14 +93,14 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
   }, [payload, me, seenVersions]);
 
   const pick = (f: Faculty) => { try { localStorage.setItem(FID_KEY, f.id); } catch {} setFid(f.id); setPicking(false); };
-  const pickTab = (k: Tab) => { setTab(k); setJump(null); try { localStorage.setItem(TAB_KEY, k); } catch {} };
-  const go = (kind: "section" | "room" | "faculty" | "course", id: string) => { setJump({ kind, id }); setTab(kind === "section" ? "sections" : kind === "room" ? "rooms" : kind === "course" ? "courses" : "people"); setSearch(""); };
+  const pickTab = (k: Tab) => { setTab(k); setJump(null); setNavOpen(false); try { localStorage.setItem(TAB_KEY, k); } catch {} };
+  const go = (kind: "section" | "room" | "faculty" | "course", id: string) => { setJump({ kind, id }); setTab(kind === "section" ? "sections" : kind === "room" ? "rooms" : kind === "course" ? "courses" : "people"); setSearch(""); setNavOpen(false); };
 
-  if (error) return <Shell site={payload?.site}><div className="container"><div className="notice bad">Could not load the timetable: {error}</div></div></Shell>;
-  if (!payload) return <Shell><LoadingScreen /></Shell>;
+  if (error) return <Shell site={payload?.site} navOpen={navOpen} setNavOpen={setNavOpen} tab={tab} onTab={pickTab} unseen={0}><div className="app-content"><div className="notice bad">Could not load the timetable: {error}</div></div></Shell>;
+  if (!payload) return <Shell navOpen={navOpen} setNavOpen={setNavOpen} tab={tab} onTab={pickTab} unseen={0}><div className="app-content"><LoadingScreen /></div></Shell>;
   if (!data || !payload.version) return (
-    <Shell site={payload.site}>
-      <div className="container"><div className="card empty">
+    <Shell site={payload.site} navOpen={navOpen} setNavOpen={setNavOpen} tab={tab} onTab={pickTab} unseen={0}>
+      <div className="app-content"><div className="card empty">
         <div className="empty-art">📅</div>
         <h2>No timetable published yet</h2>
         <p className="muted">When the Time Table Committee publishes the semester timetable, this page fills in on its own and every faculty member can open it from this same link.</p>
@@ -95,33 +111,71 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
 
   const weekInfo = weekOfSemester(data, mySlots[0]?.semester);
   const results = search.trim().length >= 2 ? searchAll(data, search.trim()) : null;
+  const activeLabel = TABS.find(([k]) => k === tab)?.[1] ?? "Today";
+  const showRail = tab !== "alerts" && (payload.announcements.length > 0 || payload.recentPublishes.length > 0);
 
   return (
-    <Shell site={payload.site} right={
-      <>
-        {weekInfo && <span className="pill">{weekInfo}</span>}
-        <button className="btn sm who" onClick={() => setPicking(true)} title="Switch person">{me ? <><span className="avatar">{initials(me.name)}</span>{me.name}</> : "Choose your name"}</button>
-      </>
-    }>
-      <div className="container">
-        <div className="toolbar no-print">
-          <div className="tabs" role="tablist" aria-label="Timetable views">
-            {TABS.map(([k, label]) => (
-              <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => pickTab(k)}>{label}{k === "alerts" && unseen > 0 && <span className="badge" aria-label={`${unseen} unseen`}>{unseen}</span>}</button>
-            ))}
-          </div>
-          <div className="search-wrap">
-            <input id="global-search" type="search" placeholder="Find a course, section, room or person…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setSearch(""); }} onBlur={() => setTimeout(() => setSearch(""), 180)} />
-            {results && (
-              <div className="search-results">
-                {results.length === 0 && <div className="muted small" style={{ padding: 10 }}>Nothing matches “{search}”.</div>}
-                {results.map((r) => <button key={r.kind + r.id} onClick={() => go(r.kind, r.id)}><span className={`pill light`}>{r.kind}</span> {r.label}<small>{r.sub}</small></button>)}
-              </div>
-            )}
-          </div>
+    <Shell
+      site={payload.site}
+      tab={tab}
+      onTab={pickTab}
+      unseen={unseen}
+      me={me}
+      weekInfo={weekInfo}
+      onPickMe={() => { setPicking(true); setNavOpen(false); }}
+      navOpen={navOpen}
+      setNavOpen={setNavOpen}
+      eyebrow={weekInfo ?? payload.site.department}
+      title={activeLabel}
+      search={
+        <div className="search-wrap app-search">
+          <input id="global-search" type="search" placeholder="Find a course, section, room or person…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setSearch(""); }} onBlur={() => setTimeout(() => setSearch(""), 180)} />
+          {results && (
+            <div className="search-results">
+              {results.length === 0 && <div className="muted small" style={{ padding: 10 }}>Nothing matches “{search}”.</div>}
+              {results.map((r) => <button key={r.kind + r.id} onClick={() => go(r.kind, r.id)}><span className={`pill light`}>{r.kind}</span> {r.label}<small>{r.sub}</small></button>)}
+            </div>
+          )}
         </div>
-
-        {tab === "today" && me && <Today me={me} slots={mySlots} payload={payload} prefs={myPrefs} unseen={unseen} goAlerts={() => setTab("alerts")} onCell={setModal} tick={tick} onPrefs={load} />}
+      }
+      rail={showRail ? (
+        <aside className="app-rail no-print" aria-label="Alerts">
+          <div className="app-rail-head">
+            <span className="app-rail-title">
+              <NavIcon tab="alerts" />
+              <span>Alerts</span>
+            </span>
+            {unseen > 0 && <span className="badge">{unseen}</span>}
+          </div>
+          <div className="app-rail-list">
+            {payload.announcements.filter((a) => audienceIncludes(a, me, payload)).slice(0, 3).map((a) => (
+              <button key={"ra" + a.id} type="button" className="rail-item" onClick={() => pickTab("alerts")}>
+                <span className="rail-dot" aria-hidden="true" />
+                <span className="rail-body">
+                  <b>{a.title}</b>
+                  <small>{fmtDate(a.createdAt)}</small>
+                </span>
+              </button>
+            ))}
+            {payload.recentPublishes.slice(0, 5).map((p) => {
+              const isUnseen = !!me && !seenVersions.has(p.id) && (p.changes.length === 0 || p.changes.some((c) => c.affectedFacultyIds.includes(me.id)));
+              return (
+                <button key={"rp" + p.id} type="button" className={`rail-item ${isUnseen ? "unread" : ""}`} onClick={() => pickTab("alerts")}>
+                  <span className={`rail-dot ${isUnseen ? "on" : ""}`} aria-hidden="true" />
+                  <span className="rail-body">
+                    <b>Version {p.id}</b>
+                    <small>{p.changes.length === 0 ? "First publish" : `${p.changes.length} change${p.changes.length === 1 ? "" : "s"}`} · {fmtDate(p.publishedAt)}</small>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" className="btn sm app-rail-more" onClick={() => pickTab("alerts")}>View alerts</button>
+        </aside>
+      ) : undefined}
+    >
+      <div className="app-content">
+        {tab === "today" && me && <Today me={me} slots={mySlots} payload={payload} prefs={myPrefs} unseen={unseen} goAlerts={() => pickTab("alerts")} onCell={setModal} tick={tick} onPrefs={load} />}
         {tab === "today" && !me && <div className="card empty"><div className="empty-art">👋</div><h2>Welcome</h2><p className="muted">Choose your name once and this device will remember you. No password needed.</p><button className="btn primary" onClick={() => setPicking(true)}>Choose my name</button></div>}
         {tab === "week" && me && <MyWeek me={me} slots={mySlots} payload={payload} onCell={setModal} />}
         {tab === "week" && !me && <div className="card"><p>Pick your name to see your week.</p><button className="btn primary" onClick={() => setPicking(true)}>Choose my name</button></div>}
@@ -165,19 +219,101 @@ function searchAll(data: NonNullable<PublicPayload["data"]>, q: string) {
   return out.slice(0, 12);
 }
 
-function Shell({ children, site, right }: { children: React.ReactNode; site?: PublicPayload["site"]; right?: React.ReactNode }) {
+function Shell({
+  children, site, tab, onTab, unseen, me, weekInfo, onPickMe, navOpen, setNavOpen, eyebrow, title, search, rail,
+}: {
+  children: React.ReactNode;
+  site?: PublicPayload["site"];
+  tab: Tab;
+  onTab: (k: Tab) => void;
+  unseen: number;
+  me?: Faculty | null;
+  weekInfo?: string | null;
+  onPickMe?: () => void;
+  navOpen: boolean;
+  setNavOpen: (v: boolean) => void;
+  eyebrow?: string;
+  title?: string;
+  search?: React.ReactNode;
+  rail?: React.ReactNode;
+}) {
   return (
     <>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand">
+      <div className={`app-shell ${rail ? "has-rail" : ""}`}>
+        {navOpen && <div className="sidebar-backdrop no-print" onClick={() => setNavOpen(false)} aria-hidden="true" />}
+
+        <aside className={`app-sidebar no-print ${navOpen ? "open" : ""}`} aria-label="Primary navigation">
+          <div className="app-brand">
             <div className="brand-mark">TT</div>
-            <div><div className="brand-title">JUIT Timetable</div><div className="sub">{site?.department ?? "JUIT Solan"}</div></div>
+            <div className="app-brand-text">
+              <div className="brand-title">JUIT Timetable</div>
+              <div className="sub">{site?.department ?? "JUIT Solan"}</div>
+            </div>
+            <button type="button" className="btn sm mobile-close-btn" onClick={() => setNavOpen(false)} aria-label="Close navigation">✕</button>
           </div>
-          <div className="topbar-actions">{right}</div>
+
+          <nav className="app-nav" role="tablist" aria-label="Timetable views">
+            {TABS.map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                className={`app-nav-item ${tab === k ? "active" : ""}`}
+                onClick={() => onTab(k)}
+              >
+                <NavIcon tab={k} />
+                <span className="app-nav-label">{label}</span>
+                {k === "alerts" && unseen > 0 && <span className="badge" aria-label={`${unseen} unseen`}>{unseen}</span>}
+              </button>
+            ))}
+          </nav>
+
+          <div className="app-sidebar-foot">
+            {weekInfo && <div className="app-week-chip">{weekInfo}</div>}
+            {onPickMe && (
+              <button type="button" className="app-user" onClick={onPickMe} title="Switch person">
+                {me ? (
+                  <>
+                    <span className="avatar">{initials(me.name)}</span>
+                    <span className="app-user-text">
+                      <b>{me.name}</b>
+                      <small>{me.id}</small>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="avatar">?</span>
+                    <span className="app-user-text">
+                      <b>Choose your name</b>
+                      <small>No password needed</small>
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </aside>
+
+        <div className="app-main">
+          <header className="app-header no-print">
+            <div className="app-header-left">
+              <button type="button" className="btn sm mobile-menu-btn" onClick={() => setNavOpen(true)} aria-label="Open navigation">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+              </button>
+              <div className="app-heading">
+                {eyebrow && <div className="app-eyebrow">{eyebrow}</div>}
+                <div className="app-title">{title ?? "JUIT Timetable"}</div>
+              </div>
+            </div>
+            {search}
+          </header>
+
+          {children}
         </div>
-      </header>
-      {children}
+
+        {rail}
+      </div>
       <ThemeToggle />
     </>
   );
@@ -201,69 +337,72 @@ function Today({ me, slots, payload, prefs, unseen, goAlerts, onCell, tick, onPr
   const remaining = todays.filter((s) => (s.end ?? "99") > now).length;
 
   return (
-    <div className="grid two">
-      <div className="stack">
-        {unseen > 0 && <div className="notice warn row between"><span><b>{unseen} timetable update{unseen > 1 ? "s" : ""}</b> you haven't seen yet.</span><button className="btn sm" onClick={goAlerts}>View alerts</button></div>}
-        {activeAnns.map((a) => <div key={a.id} className="notice info"><b>{a.title}</b><div className="small" style={{ whiteSpace: "pre-wrap" }}>{a.body}</div></div>)}
-
-        {day && todays.length > 0 && (
-          <div className="now-strip">
-            {current ? (
-              <div className="now-item"><span className="now-label">Now</span><b>{current.subjectCode}</b> in <b>{current.room}</b> · ends {current.end}</div>
-            ) : next ? (
-              <div className="now-item"><span className="now-label">Next</span><b>{next.subjectCode}</b> in <b>{next.room}</b> at {next.start} · in {minutesUntil(next.start!, now)} min</div>
-            ) : (
-              <div className="now-item"><span className="now-label done">Done</span>All {todays.length} classes finished for today.</div>
-            )}
-            {next && current && <div className="now-item quiet">Then {next.subjectCode} at {next.start} in {next.room}</div>}
-          </div>
-        )}
-
-        <div className="card">
-          <div className="row between">
-            <h2>{day ? `Today, ${day}` : "Sunday"}</h2>
-            <div className="row">
-              {day && remaining > 0 && remaining < todays.length && <span className="pill light">{remaining} left</span>}
-              <DownloadButton kind="faculty" id={me.id} label="Download my week" />
-            </div>
-          </div>
-          {!day && <p className="muted">No classes on Sunday. Your week is in the next tab.</p>}
-          {day && todays.length === 0 && <p className="muted">No classes today. Enjoy the free day.</p>}
-          <div className="stack" style={{ marginTop: 10 }}>
-            {todays.map((s) => (
-              <div key={s.key} className={`today-item ${s === current ? "live" : s === next ? "next" : (s.end ?? "99") <= now ? "past" : ""}`} onClick={() => onCell(s)} style={{ cursor: "pointer" }}>
-                <div className="time">{s.start}<small>P{s.period} · to {s.end}</small></div>
-                <div className="what"><b>{s.subjectCode}{subjectTitle(s.subjectCode, s.subjectName) ? ` ${s.subjectName}` : ""}</b><span>{slotLabel(s)} · {s.type}{s.facultyIds.length > 1 ? ` · with ${s.facultyIds.filter((id) => id !== me.id).map((id) => facultyName(payload.data!, id)).join(", ")}` : ""}{s.notes ? ` · ${s.notes}` : ""}</span></div>
-                <div className="room-chip">{s.room}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <ReminderCard me={me} prefs={prefs} payload={payload} onSaved={onPrefs} />
+    <div className="stack">
+      <div className="grid stats today-stats">
+        <div className="stat"><div className="n">{slots.length}</div><div className="l">periods / week</div></div>
+        <div className="stat"><div className="n">{slots.filter((s) => s.type === "Lecture").length}</div><div className="l">lectures</div></div>
+        <div className="stat"><div className="n">{slots.filter((s) => s.type === "Lab").length}</div><div className="l">labs</div></div>
+        <div className="stat"><div className="n">{slots.filter((s) => s.type === "Tutorial").length}</div><div className="l">tutorials</div></div>
       </div>
 
-      <div className="stack">
-        <div className="card">
-          <h3>This semester</h3>
-          <div className="grid stats">
-            <div className="stat"><div className="n">{slots.length}</div><div className="l">periods / week</div></div>
-            <div className="stat"><div className="n">{slots.filter((s) => s.type === "Lecture").length}</div><div className="l">lectures</div></div>
-            <div className="stat"><div className="n">{slots.filter((s) => s.type === "Lab").length}</div><div className="l">labs</div></div>
-            <div className="stat"><div className="n">{slots.filter((s) => s.type === "Tutorial").length}</div><div className="l">tutorials</div></div>
-          </div>
-          <div className="table-wrap" style={{ marginTop: 12 }}>
-            <table><thead><tr><th>Course</th><th>Group</th><th>Type</th><th>Per week</th></tr></thead>
-              <tbody>{groupSubjects(slots).map((g) => <tr key={g.k}><td><b>{g.code}</b> {subjectTitle(g.code, g.name)}</td><td>{g.cls}</td><td>{g.type}</td><td>{g.n}</td></tr>)}</tbody></table>
-          </div>
+      {unseen > 0 && <div className="notice warn row between"><span><b>{unseen} timetable update{unseen > 1 ? "s" : ""}</b> you haven't seen yet.</span><button className="btn sm" onClick={goAlerts}>View alerts</button></div>}
+      {activeAnns.map((a) => <div key={a.id} className="notice info"><b>{a.title}</b><div className="small" style={{ whiteSpace: "pre-wrap" }}>{a.body}</div></div>)}
+
+      {day && todays.length > 0 && (
+        <div className="now-strip">
+          {current ? (
+            <div className="now-item"><span className="now-label">Now</span><b>{current.subjectCode}</b> in <b>{current.room}</b> · ends {current.end}</div>
+          ) : next ? (
+            <div className="now-item"><span className="now-label">Next</span><b>{next.subjectCode}</b> in <b>{next.room}</b> at {next.start} · in {minutesUntil(next.start!, now)} min</div>
+          ) : (
+            <div className="now-item"><span className="now-label done">Done</span>All {todays.length} classes finished for today.</div>
+          )}
+          {next && current && <div className="now-item quiet">Then {next.subjectCode} at {next.start} in {next.room}</div>}
         </div>
-        <div className="card">
-          <h3>Keep it with you</h3>
-          <div className="stack small">
-            <div className="row between"><span>Calendar subscription (Google / Outlook / iPhone). Updates itself when the timetable changes.</span><CopyButton text={ics} label="Copy link" /></div>
-            <code className="small" style={{ wordBreak: "break-all" }}>{ics}</code>
-            <div className="row between"><span>Your personal link to this page</span><CopyButton text={`${site.url.replace(/\/$/, "")}/?f=${me.id}`} label="Copy" /></div>
-            <div className="row" data-print-action><button className="btn sm" onClick={() => window.print()}>Print my week</button></div>
+      )}
+
+      <div className="grid two">
+        <div className="stack">
+          <div className="card">
+            <div className="row between">
+              <h2>{day ? `Today, ${day}` : "Sunday"}</h2>
+              <div className="row">
+                {day && remaining > 0 && remaining < todays.length && <span className="pill light">{remaining} left</span>}
+                <DownloadButton kind="faculty" id={me.id} label="Download my week" />
+              </div>
+            </div>
+            {!day && <p className="muted">No classes on Sunday. Your week is in the next tab.</p>}
+            {day && todays.length === 0 && <p className="muted">No classes today. Enjoy the free day.</p>}
+            <div className="stack" style={{ marginTop: 10 }}>
+              {todays.map((s) => (
+                <div key={s.key} className={`today-item ${s === current ? "live" : s === next ? "next" : (s.end ?? "99") <= now ? "past" : ""}`} onClick={() => onCell(s)} style={{ cursor: "pointer" }}>
+                  <div className="time">{s.start}<small>P{s.period} · to {s.end}</small></div>
+                  <div className="what"><b>{s.subjectCode}{subjectTitle(s.subjectCode, s.subjectName) ? ` ${s.subjectName}` : ""}</b><span>{slotLabel(s)} · {s.type}{s.facultyIds.length > 1 ? ` · with ${s.facultyIds.filter((id) => id !== me.id).map((id) => facultyName(payload.data!, id)).join(", ")}` : ""}{s.notes ? ` · ${s.notes}` : ""}</span></div>
+                  <div className="room-chip">{s.room}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <ReminderCard me={me} prefs={prefs} payload={payload} onSaved={onPrefs} />
+        </div>
+
+        <div className="stack">
+          <div className="card">
+            <h3>This semester</h3>
+            <div className="table-wrap">
+              <table><thead><tr><th>Course</th><th>Group</th><th>Type</th><th>Per week</th></tr></thead>
+                <tbody>{groupSubjects(slots).map((g) => <tr key={g.k}><td><b>{g.code}</b> {subjectTitle(g.code, g.name)}</td><td>{g.cls}</td><td>{g.type}</td><td>{g.n}</td></tr>)}</tbody></table>
+            </div>
+          </div>
+          <div className="card">
+            <h3>Keep it with you</h3>
+            <div className="stack small">
+              <div className="row between"><span>Calendar subscription (Google / Outlook / iPhone). Updates itself when the timetable changes.</span><CopyButton text={ics} label="Copy link" /></div>
+              <code className="small" style={{ wordBreak: "break-all" }}>{ics}</code>
+              <div className="row between"><span>Your personal link to this page</span><CopyButton text={`${site.url.replace(/\/$/, "")}/?f=${me.id}`} label="Copy" /></div>
+              <div className="row" data-print-action><button className="btn sm" onClick={() => window.print()}>Print my week</button></div>
+            </div>
           </div>
         </div>
       </div>

@@ -88,7 +88,7 @@ export function TimetableGrid({ slots, periods, mode, changed, onCell, showDays 
                 if (here.length === 0) {
                   if (p.isBreak) return <td key={p.number} className="break" />;
                   if (d === "Sat" && p.start >= "13:00") return <td key={p.number}><div className="cell filler">—</div></td>;
-                  return <td key={p.number}><div className="cell free">free</div></td>;
+                  return <td key={p.number}><div className="cell free" aria-hidden="true" /></td>;
                 }
                 return (
                   <td key={p.number}>

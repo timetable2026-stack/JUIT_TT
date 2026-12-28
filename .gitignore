@@ -5,3 +5,6 @@ node_modules
 data/db*.json
 demo/dist
 .check
+next-env.d.ts
+package-lock.json
+tsconfig.tsbuildinfo
