@@ -18,29 +18,29 @@ const niceDate = (iso: string) => { const d = new Date(iso + "T00:00:00Z"); retu
 const shortBatch = (b?: string) => { if (!b) return ""; const m = b.match(/^([^[]+)\[/); if (m) return m[1].trim(); const parts = b.split(",").map((x) => x.trim()).filter(Boolean); return parts.length > 3 ? `${parts[0]} +${parts.length - 1}` : parts.join(", "); };
 
 // ---------- shared pieces
-const NAVY = "#1f3a5f";
+const NAVY = "#1d4ed8";
 function shell(o: { department: string; institute?: string; preheader?: string; body: string; footer: string }) {
-  return `<!doctype html><html><body style="margin:0;padding:0;background:#f4f6f9">
+  return `<!doctype html><html><body style="margin:0;padding:0;background:#f8fafc">
   ${o.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(o.preheader)}</div>` : ""}
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f6f9;padding:24px 12px"><tr><td align="center">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:680px;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#1a1d21">
-    <tr><td style="background:${NAVY};color:#fff;padding:16px 24px">
-      <div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.85">${esc(o.department)}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;padding:24px 12px"><tr><td align="center">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:680px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;font-family:Inter,Arial,Helvetica,sans-serif;color:#0f172a">
+    <tr><td style="background:linear-gradient(135deg,#1d4ed8,#3b82f6);background-color:${NAVY};color:#fff;padding:16px 24px">
+      <div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.9">${esc(o.department)}</div>
       <div style="font-size:18px;font-weight:bold;margin-top:2px">JUIT Timetable</div>
     </td></tr>
     <tr><td style="padding:24px">${o.body}</td></tr>
-    <tr><td style="padding:14px 24px;border-top:1px solid #e3e7ec;font-size:12px;color:#6b7684;line-height:1.5">${o.footer}${o.institute ? `<br>${esc(o.institute)}` : ""}</td></tr>
+    <tr><td style="padding:14px 24px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;line-height:1.5">${o.footer}${o.institute ? `<br>${esc(o.institute)}` : ""}</td></tr>
   </table></td></tr></table></body></html>`;
 }
-const button = (href: string, label: string) => `<a href="${href}" style="display:inline-block;background:${NAVY};color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold;font-size:15px">${label}</a>`;
-const note = (text: string) => `<div style="background:#fff6d6;border-left:4px solid #f0b429;padding:10px 14px;border-radius:0 8px 8px 0;margin:16px 0"><b>Note from the TTC:</b> ${esc(text)}</div>`;
-const linkLine = (href: string) => `<div style="font-size:12px;color:#6b7684;margin-top:8px;word-break:break-all">If the button does not open, copy this link: <a href="${href}" style="color:${NAVY}">${href}</a></div>`;
+const button = (href: string, label: string) => `<a href="${href}" style="display:inline-block;background:${NAVY};color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:bold;font-size:15px">${label}</a>`;
+const note = (text: string) => `<div style="background:#fef3c7;border-left:4px solid #f59e0b;padding:10px 14px;border-radius:0 8px 8px 0;margin:16px 0"><b>Note from the TTC:</b> ${esc(text)}</div>`;
+const linkLine = (href: string) => `<div style="font-size:12px;color:#475569;margin-top:8px;word-break:break-all">If the button does not open, copy this link: <a href="${href}" style="color:${NAVY}">${href}</a></div>`;
 
 function weekTableHtml(data: Dataset, slots: Slot[]) {
   const grid = new Map<string, Slot>();
   for (const s of slots) grid.set(`${s.day}|${s.period}`, s);
-  const th = `<th style="padding:7px 8px;border:1px solid #d9dde3;background:#eef2f7;font-size:12px;text-align:left;color:#1f3a5f">`;
-  const td = `<td style="padding:7px 8px;border:1px solid #d9dde3;font-size:12px;vertical-align:top">`;
+  const th = `<th style="padding:7px 8px;border:1px solid #e2e8f0;background:#f1f5f9;font-size:12px;text-align:left;color:#1d4ed8">`;
+  const td = `<td style="padding:7px 8px;border:1px solid #e2e8f0;font-size:12px;vertical-align:top">`;
   let html = `<table role="presentation" style="border-collapse:collapse;width:100%">`;
   html += `<tr>${th}Period</th>${DAYS.map((d) => `${th}${d}</th>`).join("")}</tr>`;
   for (const p of data.periods) {

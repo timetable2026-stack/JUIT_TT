@@ -8,8 +8,7 @@ import { DAYS } from "@/lib/types";
 import { slotBatches } from "@/lib/exportGrid";
 import { SearchSelect } from "./SearchSelect";
 import { Statistics } from "./Statistics";
-import { ThemeToggle } from "./ThemeToggle";
-import { SlotModal, SpaceCtx, TimetableGrid, facultyName, fmtDate, subjectTitle } from "./shared";
+import { SlotModal, SpaceCtx, TimetableGrid, Topbar, facultyName, fmtDate, subjectTitle } from "./shared";
 
 export function DeptPanel({ path, initial }: { path: string; initial: PublicPayload | null }) {
   const panel = panelByPath(path);
@@ -42,15 +41,17 @@ function Inner({ panel, initial }: { panel: Panel; initial: PublicPayload | null
 
   return (
     <>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand"><div className="brand-mark">TT</div><div><h1 className="brand-title">{panel.title}</h1><div className="sub">Head of Department view · JUIT Timetable · version {payload.version?.id}{payload.version?.publishedAt ? `, ${fmtDate(payload.version.publishedAt)}` : ""}</div></div></div>
-          <div className="topbar-actions">
+      <Topbar
+        eyebrow="JUIT · Department"
+        title={<h1 className="brand-title">{panel.title}</h1>}
+        subtitle={`Head of Department view · JUIT Timetable · version ${payload.version?.id}${payload.version?.publishedAt ? `, ${fmtDate(payload.version.publishedAt)}` : ""}`}
+        right={
+          <>
             <a className="btn primary sm" href={allHref} download>⬇ All {panel.dept} faculty — one Excel file</a>
             <a className="btn sm" href="/">Open the portal</a>
-          </div>
-        </div>
-      </header>
+          </>
+        }
+      />
       <main id="main" className="container">
           <div className="grid stats" style={{ marginTop: 14 }}>
             <div className="stat"><div className="n">{dept.rows.length}</div><div className="l">faculty</div></div>
@@ -98,7 +99,6 @@ function Inner({ panel, initial }: { panel: Panel; initial: PublicPayload | null
         {view === "stats" && <Statistics src={`/api/stats?dept=${encodeURIComponent(panel.dept)}`} heading={`${panel.dept} — load & statistics`} />}
       </main>
       {modal && <SlotModal slot={modal} data={data as Dataset} onClose={() => setModal(null)} />}
-      <ThemeToggle />
       <footer className="container muted small" style={{ padding: "20px 16px 40px" }}>Jaypee University of Information Technology, Solan · Time Table Committee · {panel.title}. Days: {DAYS.join(", ")}.</footer>
     </>
   );

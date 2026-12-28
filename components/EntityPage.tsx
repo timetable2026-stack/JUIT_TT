@@ -4,6 +4,7 @@ import { ampm, DAYS, describeEntity, entitySlots, facultyName, seoPath, subjectT
 import { slotBatches } from "@/lib/exportGrid";
 import { siteConfig } from "@/lib/site";
 import type { Dataset } from "@/lib/types";
+import { Topbar } from "./shared";
 
 const KIND_LABEL: Record<Entity["kind"], string> = { faculty: "Faculty", section: "Sections", room: "Rooms", course: "Courses" };
 const TYPE_SHORT: Record<string, string> = { Lecture: "L", Lab: "P", Tutorial: "T", Seminar: "S", Project: "PR" };
@@ -26,12 +27,26 @@ export function EntityPage({ data, kind, id, versionId, publishedAt }: { data: D
     { "@type": "ListItem", position: 3, name: d.h1, item: `${site.url}${seoPath(kind, id)}` } ] };
   const openHash = `#${kind}=${encodeURIComponent(id)}`;
   return (
-    <main id="main" className="container seo-page">
+    <>
+      <Topbar
+        eyebrow="JUIT · Timetable"
+        title={<div className="brand-title">JUIT Timetable</div>}
+        subtitle={site.department}
+        right={<Link className="btn sm primary" href={`/${openHash}`}>Open in interactive portal</Link>}
+      />
+      <main id="main" className="container seo-page">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }} />
       <nav aria-label="Breadcrumb" className="crumbs"><Link href="/">JUIT Timetable</Link> › <Link href={`/#${kind}`}>{KIND_LABEL[kind]}</Link> › <span>{d.h1}</span></nav>
       <h1>{d.h1}</h1>
       <p className="lead">{d.summary}</p>
-      <p className="muted small">Jaypee University of Information Technology, Solan · Time Table Committee · version {versionId}, published {new Date(publishedAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })} · <Link href={`/${openHash}`}>Open in the interactive portal</Link>{kind !== "course" && <> · <a href={`/api/export?kind=${kind}&id=${encodeURIComponent(id)}`}>Download Excel</a></>}</p>
+      <div className="chips" style={{ margin: "10px 0 12px" }}>
+        <span className="pill info">{slots.length} {slots.length === 1 ? "class" : "classes"}/week</span>
+        {related.courses.length > 0 && <span className="pill light">{related.courses.length} courses</span>}
+        {related.faculty.length > 0 && <span className="pill light">{related.faculty.length} teachers</span>}
+        {related.rooms.length > 0 && <span className="pill light">{related.rooms.length} rooms</span>}
+        {related.sections.length > 0 && <span className="pill light">{related.sections.length} sections</span>}
+      </div>
+      <p className="muted small" style={{ marginBottom: 14 }}>Jaypee University of Information Technology, Solan · Version {versionId} ({new Date(publishedAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}){kind !== "course" && <> · <a href={`/api/export?kind=${kind}&id=${encodeURIComponent(id)}`}>Download Excel</a></>}</p>
       <div className="table-wrap">
         <table className="tt static">
           <caption className="sr-only">Weekly timetable of {d.h1}: days down, periods across</caption>
@@ -47,5 +62,6 @@ export function EntityPage({ data, kind, id, versionId, publishedAt }: { data: D
       </section>
       <p className="muted small">L = Lecture, P = Lab/Practical, T = Tutorial. This page is generated from the timetable published by the Time Table Committee and updates automatically with every revision. <Link href="/">Back to the JUIT Timetable portal</Link>.</p>
     </main>
+    </>
   );
 }

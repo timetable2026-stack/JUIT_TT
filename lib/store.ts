@@ -138,11 +138,19 @@ const rowToRequest = (r: any): MailRequest => ({ id: r.id, messageId: r.message_
 // ---------------- Local JSON file (development) ----------------
 interface FileDb { versions: Version[]; acks: Ack[]; announcements: Announcement[]; emailLog: EmailLogEntry[]; prefs: Prefs[]; settings: Partial<Settings>; requests?: MailRequest[]; students?: { rows: Student[]; updatedAt: string } }
 
-function fileStore(path: string): Store {
+function fileStore(path: string, seedSample = false): Store {
   const empty: FileDb = { versions: [], acks: [], announcements: [], emailLog: [], prefs: [], settings: {} };
   const load = async (): Promise<FileDb> => {
     const fs = await import("node:fs/promises");
-    try { return JSON.parse(await fs.readFile(path, "utf8")); } catch { return structuredClone(empty); }
+    try { return JSON.parse(await fs.readFile(path, "utf8")); } catch {
+      if (seedSample) {
+        try {
+          const sample = (await import("../data/sample-db.json")).default as unknown as FileDb;
+          return structuredClone(sample);
+        } catch {}
+      }
+      return structuredClone(empty);
+    }
   };
   const save = async (db: FileDb) => {
     const fs = await import("node:fs/promises");
@@ -205,7 +213,8 @@ export function getStore(space: Space = DEFAULT_SPACE): Store {
   // every deploy and not shared between instances. Fine for a first look, not for real use.
   const base = process.env.LOCAL_DB_PATH ?? (process.env.VERCEL ? "/tmp/juit-timetable-db.json" : `${process.cwd()}/data/db.json`);
   const fallbackPath = space.suffix ? base.replace(/\.json$/, `${space.suffix}.json`) : base;
-  const store = url && key ? supabaseStore(url, key, space.suffix) : fileStore(fallbackPath);
+  const seedSample = Boolean(process.env.VERCEL && !process.env.LOCAL_DB_PATH && !space.suffix);
+  const store = url && key ? supabaseStore(url, key, space.suffix) : fileStore(fallbackPath, seedSample);
   singletons.set(space.id, store);
   return store;
 }

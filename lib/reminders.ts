@@ -52,35 +52,35 @@ export function dailyReminderEmail(o: ReminderOptions): EmailContent {
     const name = s.subjectName && s.subjectName.trim() !== s.subjectCode.trim() ? s.subjectName : "";
     const co = s.facultyIds.filter((id) => id !== o.faculty.id).map((id) => o.data.faculty.find((f) => f.id === id)?.name ?? id);
     return `<tr>
-      <td style="padding:10px 12px;border-bottom:1px solid #e3e7ec;white-space:nowrap;font-weight:bold;color:#1f3a5f;vertical-align:top">${s.start}<div style="font-weight:normal;color:#6b7684;font-size:12px">P${s.period} · to ${s.end}</div></td>
-      <td style="padding:10px 12px;border-bottom:1px solid #e3e7ec;vertical-align:top">
+      <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;white-space:nowrap;font-weight:bold;color:#1d4ed8;vertical-align:top">${s.start}<div style="font-weight:normal;color:#475569;font-size:12px">P${s.period} · to ${s.end}</div></td>
+      <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;vertical-align:top">
         <b>${esc(s.subjectCode)}</b>${name ? " " + esc(name) : ""}
-        <div style="color:#5b6573;font-size:12.5px">${esc(s.semester)}${s.batch ? " · " + esc(shortBatch(s.batch)) : ""} · ${esc(s.type)}${co.length ? " · with " + esc(co.join(", ")) : ""}</div>
-        ${s.notes ? `<div style="color:#9a6700;font-size:12.5px">${esc(s.notes)}</div>` : ""}
+        <div style="color:#334155;font-size:12.5px">${esc(s.semester)}${s.batch ? " · " + esc(shortBatch(s.batch)) : ""} · ${esc(s.type)}${co.length ? " · with " + esc(co.join(", ")) : ""}</div>
+        ${s.notes ? `<div style="color:#b45309;font-size:12.5px">${esc(s.notes)}</div>` : ""}
       </td>
-      <td style="padding:10px 12px;border-bottom:1px solid #e3e7ec;white-space:nowrap;vertical-align:top"><span style="background:#eef2f7;border-radius:6px;padding:5px 9px;font-weight:bold">${esc(s.room)}</span></td>
+      <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;white-space:nowrap;vertical-align:top"><span style="background:#f1f5f9;border-radius:6px;padding:5px 9px;font-weight:bold">${esc(s.room)}</span></td>
     </tr>`;
   }).join("");
 
   const notices = (o.announcements ?? []).map((a) =>
-    `<div style="background:#e8f0fb;border-left:4px solid #1f3a5f;padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0"><b>${esc(a.title)}</b><div style="font-size:13px;white-space:pre-wrap;margin-top:2px">${esc(a.body)}</div></div>`).join("");
+    `<div style="background:#eff6ff;border-left:4px solid #1d4ed8;padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0"><b>${esc(a.title)}</b><div style="font-size:13px;white-space:pre-wrap;margin-top:2px">${esc(a.body)}</div></div>`).join("");
   const changed = (o.recentChanges ?? []).length
-    ? `<div style="background:#fff6d6;border-left:4px solid #f0b429;padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0"><b>Changed since yesterday</b><ul style="margin:6px 0 0;padding-left:18px;font-size:13.5px">${o.recentChanges!.map((t) => `<li style="margin:3px 0">${esc(t)}</li>`).join("")}</ul></div>`
+    ? `<div style="background:#fef3c7;border-left:4px solid #f59e0b;padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0"><b>Changed since yesterday</b><ul style="margin:6px 0 0;padding-left:18px;font-size:13.5px">${o.recentChanges!.map((t) => `<li style="margin:3px 0">${esc(t)}</li>`).join("")}</ul></div>`
     : "";
 
   const body = `
     <h2 style="margin:0 0 2px;font-size:20px">Good morning, ${esc(firstName(o.faculty.name))}</h2>
-    <p style="color:#5b6573;margin:0 0 14px">${esc(o.dateLabel)} — ${slots.length} class${slots.length === 1 ? "" : "es"} today</p>
+    <p style="color:#334155;margin:0 0 14px">${esc(o.dateLabel)} — ${slots.length} class${slots.length === 1 ? "" : "es"} today</p>
     ${changed}${notices}
-    <table role="presentation" style="border-collapse:collapse;width:100%;border:1px solid #e3e7ec;border-radius:8px">${rows}</table>
-    <p style="margin:18px 0 6px"><a href="${link}" style="display:inline-block;background:#1f3a5f;color:#ffffff;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:bold">Open my timetable</a></p>`;
+    <table role="presentation" style="border-collapse:collapse;width:100%;border:1px solid #e2e8f0;border-radius:8px">${rows}</table>
+    <p style="margin:18px 0 6px"><a href="${link}" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:bold">Open my timetable</a></p>`;
 
-  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f4f6f9">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f6f9;padding:24px 12px"><tr><td align="center">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:680px;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#1a1d21">
-    <tr><td style="background:#1f3a5f;color:#fff;padding:14px 24px"><div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.85">${esc(o.department)}</div><div style="font-size:16px;font-weight:bold;margin-top:2px">Today's classes</div></td></tr>
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f8fafc">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;padding:24px 12px"><tr><td align="center">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:680px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;font-family:Inter,Arial,Helvetica,sans-serif;color:#0f172a">
+    <tr><td style="background:linear-gradient(135deg,#1d4ed8,#3b82f6);background-color:#1d4ed8;color:#fff;padding:14px 24px"><div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.9">${esc(o.department)}</div><div style="font-size:16px;font-weight:bold;margin-top:2px">Today's classes</div></td></tr>
     <tr><td style="padding:22px 24px">${body}</td></tr>
-    <tr><td style="padding:12px 24px;border-top:1px solid #e3e7ec;font-size:12px;color:#6b7684;line-height:1.5">Daily reminder from the Time Table Committee. <a href="${link}&reminders=1" style="color:#1f3a5f">Turn this off</a> · <a href="${icsLink(o.siteUrl, o.faculty.id)}" style="color:#1f3a5f">Calendar subscription</a></td></tr>
+    <tr><td style="padding:12px 24px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;line-height:1.5">Daily reminder from the Time Table Committee. <a href="${link}&reminders=1" style="color:#1d4ed8">Turn this off</a> · <a href="${icsLink(o.siteUrl, o.faculty.id)}" style="color:#1d4ed8">Calendar subscription</a></td></tr>
   </table></td></tr></table></body></html>`;
 
   const text = `Good morning, ${firstName(o.faculty.name)}\n${o.dateLabel} — ${slots.length} class(es) today\n\n`

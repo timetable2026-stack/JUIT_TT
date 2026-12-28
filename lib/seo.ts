@@ -48,37 +48,52 @@ export function entityExists(data: Dataset, kind: Entity["kind"], id: string): b
 /** Title, description and summary text for one entity page. */
 export function describeEntity(data: Dataset, kind: Entity["kind"], id: string, versionId: number) {
   const slots = entitySlots(data, kind, id);
-  const sem = data.semesters[0];
-  const term = sem ? `${sem.name.replace(/^Year \d$/, "")}${sem.academicYear ? sem.academicYear : ""}`.trim() : "";
   const periods = slots.length;
   const days = [...new Set(slots.map((s) => s.day))].length;
   if (kind === "faculty") {
-    const f = data.faculty.find((x) => x.id === id)!; const name = facultyName(data, id);
+    const f = data.faculty.find((x) => x.id === id)!;
+    const name = facultyName(data, id);
     const courses = [...new Set(slots.map((s) => s.subjectCode))];
     const sections = [...new Set(slots.flatMap((s) => slotBatches(s.batch)))];
-    return { title: `${name}${name !== id ? ` (${id})` : ""} — Timetable, JUIT Solan`, h1: `${name}${name !== id ? ` · ${id}` : ""}`,
-      description: `Weekly class timetable of ${name}${f.department ? `, ${f.department}` : ""}, Jaypee University of Information Technology (JUIT), Solan: ${periods} periods a week on ${days} days, ${courses.length} course${courses.length === 1 ? "" : "s"} (${courses.slice(0, 4).join(", ")}${courses.length > 4 ? "…" : ""}) for ${sections.length} section${sections.length === 1 ? "" : "s"}. Version ${versionId}, published by the Time Table Committee.`,
-      summary: `${name} teaches ${periods} periods a week across ${days} days: ${courses.map((c) => `${c}${courseName(data, c) ? ` (${courseName(data, c)})` : ""}`).join(", ")} for ${sections.join(", ") || "—"}.` };
+    return {
+      title: `${name}${name !== id ? ` (${id})` : ""} — Timetable, JUIT Solan`,
+      h1: `${name}${name !== id ? ` · ${id}` : ""}`,
+      description: `Weekly class timetable of ${name}${f.department ? `, ${f.department}` : ""}, Jaypee University of Information Technology (JUIT), Solan: ${periods} classes a week on ${days} days, ${courses.length} course${courses.length === 1 ? "" : "s"} (${courses.slice(0, 4).join(", ")}${courses.length > 4 ? "…" : ""}) for ${sections.length} section${sections.length === 1 ? "" : "s"}. Version ${versionId}, published by the Time Table Committee.`,
+      summary: `${name} teaches ${periods} ${periods === 1 ? "class" : "classes"} a week across ${days} ${days === 1 ? "day" : "days"}, covering ${courses.length} ${courses.length === 1 ? "course" : "courses"} for ${sections.length} ${sections.length === 1 ? "section" : "sections"}.`,
+    };
   }
   if (kind === "section") {
-    const courses = [...new Set(slots.map((s) => s.subjectCode))]; const fac = [...new Set(slots.flatMap((s) => s.facultyIds))];
+    const courses = [...new Set(slots.map((s) => s.subjectCode))];
+    const fac = [...new Set(slots.flatMap((s) => s.facultyIds))];
     const group = [...new Set(slots.map((s) => s.semester))].join(", ");
-    return { title: `${id} Timetable — ${group}, JUIT Solan`, h1: `Section ${id} · ${group}`,
-      description: `Class timetable of section ${id} (${group}) at Jaypee University of Information Technology, Solan: ${periods} periods a week, ${courses.length} courses, ${fac.length} faculty. Day-wise lectures, labs and tutorials with rooms. Version ${versionId}, Time Table Committee.`,
-      summary: `Section ${id} has ${periods} periods a week over ${days} days: ${courses.map((c) => `${c}${courseName(data, c) ? ` (${courseName(data, c)})` : ""}`).join(", ")}; taught by ${fac.map((f) => facultyName(data, f)).join(", ")}.` };
+    return {
+      title: `${id} Timetable — ${group}, JUIT Solan`,
+      h1: `Section ${id} · ${group}`,
+      description: `Class timetable of section ${id} (${group}) at Jaypee University of Information Technology, Solan: ${periods} classes a week, ${courses.length} courses, ${fac.length} faculty. Day-wise lectures, labs and tutorials with rooms. Version ${versionId}, Time Table Committee.`,
+      summary: `Weekly timetable for Section ${id} (${group}): ${periods} scheduled ${periods === 1 ? "class" : "classes"} across ${days} ${days === 1 ? "day" : "days"}, including ${courses.length} ${courses.length === 1 ? "course" : "courses"} and ${fac.length} ${fac.length === 1 ? "teacher" : "teachers"}.`,
+    };
   }
   if (kind === "room") {
     const total = data.periods.filter((p) => !p.isBreak).length * DAYS.length;
     const busy = new Set(slots.map((s) => `${s.day}|${s.period}`)).size;
-    return { title: `Room ${id} — Occupancy & Timetable, JUIT Solan`, h1: `Room ${id}`,
+    return {
+      title: `Room ${id} — Occupancy & Timetable, JUIT Solan`,
+      h1: `Room ${id}`,
       description: `Timetable and free periods of room ${id} at JUIT Solan: used ${busy} of ${total} periods a week (${Math.round((100 * busy) / total)}%), ${[...new Set(slots.map((s) => s.subjectCode))].length} courses. Version ${versionId}, Time Table Committee.`,
-      summary: `Room ${id} is in use for ${busy} of ${total} periods a week (${Math.round((100 * busy) / total)}% occupancy); the empty cells below are free and available for extra or make-up classes.` };
+      summary: `Room ${id} is booked for ${busy} of ${total} periods a week (${Math.round((100 * busy) / total)}% used). Empty slots below are free for extra or make-up classes.`,
+    };
   }
-  const name = courseName(data, id); const fac = [...new Set(slots.flatMap((s) => s.facultyIds))]; const sections = [...new Set(slots.flatMap((s) => slotBatches(s.batch)))];
+  const name = courseName(data, id);
+  const fac = [...new Set(slots.flatMap((s) => s.facultyIds))];
+  const sections = [...new Set(slots.flatMap((s) => slotBatches(s.batch)))];
   const group = [...new Set(slots.map((s) => s.semester))].join(", ");
-  return { title: `${id}${name ? ` ${name}` : ""} — Faculty & Timetable, JUIT Solan`, h1: `${id}${name ? ` — ${name}` : ""}`,
-    description: `${id}${name ? ` (${name})` : ""} at JUIT Solan, ${group}: taught by ${fac.map((f) => facultyName(data, f)).join(", ") || "TBA"} for ${sections.length} section${sections.length === 1 ? "" : "s"}, ${periods} periods a week. Who teaches it, when and where. Version ${versionId}.`,
-    summary: `${id}${name ? ` (${name})` : ""} is taught in ${group} by ${fac.map((f) => facultyName(data, f)).join(", ") || "TBA"} — ${periods} periods a week for ${sections.join(", ")}.` };
+  const facPreview = fac.slice(0, 4).map((f) => facultyName(data, f)).join(", ") + (fac.length > 4 ? ` +${fac.length - 4} more` : "");
+  return {
+    title: `${id}${name ? ` ${name}` : ""} — Faculty & Timetable, JUIT Solan`,
+    h1: `${id}${name ? ` — ${name}` : ""}`,
+    description: `${id}${name ? ` (${name})` : ""} at JUIT Solan, ${group}: taught by ${facPreview || "TBA"} for ${sections.length} section${sections.length === 1 ? "" : "s"}, ${periods} periods a week. Who teaches it, when and where. Version ${versionId}.`,
+    summary: `${id}${name ? ` (${name})` : ""} runs ${periods} ${periods === 1 ? "class" : "classes"} a week in ${group} across ${sections.length} ${sections.length === 1 ? "section" : "sections"}, taught by ${fac.length} ${fac.length === 1 ? "teacher" : "teachers"}.`,
+  };
 }
 
 export async function liveData() {
