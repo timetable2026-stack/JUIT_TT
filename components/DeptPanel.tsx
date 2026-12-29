@@ -46,7 +46,7 @@ function Inner({ panel, initial }: { panel: Panel; initial: PublicPayload | null
         <div className="topbar-inner">
           <div className="brand"><div className="brand-mark">TT</div><div><h1 className="brand-title">{panel.title}</h1><div className="sub">Head of Department view · JUIT Timetable · version {payload.version?.id}{payload.version?.publishedAt ? `, ${fmtDate(payload.version.publishedAt)}` : ""}</div></div></div>
           <div className="topbar-actions">
-            <a className="btn primary sm" href={allHref} download>⬇ All {panel.dept} faculty — one Excel file</a>
+            <a className="btn primary sm" href={allHref} download>⬇ All {panel.dept} faculty · one Excel file</a>
             <a className="btn sm" href="/">Open the portal</a>
           </div>
         </div>
@@ -72,7 +72,7 @@ function Inner({ panel, initial }: { panel: Panel; initial: PublicPayload | null
               <SearchSelect value={sel} onChange={setSel} width={320} placeholder="Search a faculty member…" ariaLabel="Faculty member" options={dept.rows.map((r) => ({ value: r.id, label: r.name !== r.id ? `${r.name} (${r.id})` : r.id, sub: `${r.load}/wk · ${r.courses.join(", ")}` }))} />
               {current && <a className="btn primary sm" href={`/api/export?kind=faculty&id=${encodeURIComponent(current.id)}`} download>⬇ Download {current.name}'s timetable</a>}
             </div>
-            {current && <p className="muted small" style={{ margin: "8px 0 10px" }}>{current.load} periods a week on {current.days} days{current.labs ? ` (${current.labs} lab periods)` : ""} · {current.courses.map((c) => { const n = data.slots.find((s) => s.subjectCode === c && subjectTitle(c, s.subjectName))?.subjectName; return n ? `${c} ${n}` : c; }).join(" · ")} · sections {current.sections.join(", ") || "—"}</p>}
+            {current && <p className="muted small" style={{ margin: "8px 0 10px" }}>{current.load} periods a week on {current.days} days{current.labs ? ` (${current.labs} lab periods)` : ""} · {current.courses.map((c) => { const n = data.slots.find((s) => s.subjectCode === c && subjectTitle(c, s.subjectName))?.subjectName; return n ? `${c} ${n}` : c; }).join(" · ")} · sections {current.sections.join(", ") || "N/A"}</p>}
             {current && <TimetableGrid slots={dept.slots.filter((s) => s.facultyIds.includes(current.id))} periods={data.periods} mode="faculty" onCell={setModal} />}
           </div>
         )}
@@ -80,7 +80,7 @@ function Inner({ panel, initial }: { panel: Panel; initial: PublicPayload | null
         {view === "all" && (
           <>
             <div className="card">
-              <div className="row between" style={{ flexWrap: "wrap", gap: 8 }}><h2>Faculty of {panel.dept} — {dept.rows.length}</h2><a className="btn primary sm" href={allHref} download>⬇ All in one Excel file</a></div>
+              <div className="row between" style={{ flexWrap: "wrap", gap: 8 }}><h2>Faculty of {panel.dept} · {dept.rows.length}</h2><a className="btn primary sm" href={allHref} download>⬇ All in one Excel file</a></div>
               <div className="table-wrap"><table className="plain">
                 <thead><tr><th>Faculty</th><th>Code</th><th>Load/wk</th><th>Days</th><th>Courses</th><th>Sections</th><th></th></tr></thead>
                 <tbody>{dept.rows.map((r) => <tr key={r.id}><td><b>{r.name}</b>{r.designation ? <div className="muted small">{r.designation}</div> : null}</td><td>{r.id}</td><td><b>{r.load}</b>{r.labs ? <span className="muted small"> ({r.labs} lab)</span> : null}</td><td>{r.days}</td><td className="small">{r.courses.join(", ")}</td><td className="small">{r.sections.join(", ")}</td><td className="row" style={{ gap: 4 }}><button className="btn sm" onClick={() => { setSel(r.id); setView("faculty"); window.scrollTo({ top: 0 }); }}>View</button><a className="btn sm" href={`/api/export?kind=faculty&id=${encodeURIComponent(r.id)}`} download>⬇ Excel</a></td></tr>)}</tbody>
@@ -95,7 +95,7 @@ function Inner({ panel, initial }: { panel: Panel; initial: PublicPayload | null
           </>
         )}
 
-        {view === "stats" && <Statistics src={`/api/stats?dept=${encodeURIComponent(panel.dept)}`} heading={`${panel.dept} — load & statistics`} />}
+        {view === "stats" && <Statistics src={`/api/stats?dept=${encodeURIComponent(panel.dept)}`} heading={`${panel.dept} · load & statistics`} />}
       </main>
       {modal && <SlotModal slot={modal} data={data as Dataset} onClose={() => setModal(null)} />}
       <ThemeToggle />

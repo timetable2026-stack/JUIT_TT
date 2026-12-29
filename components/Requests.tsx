@@ -79,7 +79,7 @@ export function Requests({ onCount }: { onCount?: (pending: number) => void }) {
           <SearchSelect value={who} onChange={setWho} options={whoOptions} width={240} placeholder="Search a person…" ariaLabel="Filter by sender" />
           <input type="search" placeholder="Search subject, text, course, room…" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: "1 1 220px", minWidth: 180 }} />
         </div>
-        {shown.length === 0 && <div className="muted small">{filter === "pending" ? "Nothing waiting — every request has been handled." : "No emails match."}</div>}
+        {shown.length === 0 && <div className="muted small">{filter === "pending" ? "Nothing waiting. Every request has been handled." : "No emails match."}</div>}
         {shown.map((r) => {
           const thread = (replies.get(r.threadKey) ?? []).filter((x) => x.receivedAt >= r.receivedAt).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
           return (

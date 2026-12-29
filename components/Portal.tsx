@@ -2,28 +2,30 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DAYS, type Announcement, type Change, type Faculty, type Prefs, type PublicPayload, type Slot } from "@/lib/types";
 import { allSections, slotBatches } from "@/lib/exportGrid";
+import { Glyph } from "./Glyph";
+import { Schedule } from "./Schedule";
 import { ThemeToggle } from "./ThemeToggle";
 import { LoadingScreen } from "./LoadingScreen";
 import { SearchSelect } from "./SearchSelect";
 import { SpaceCtx, useSpace, DownloadButton, FacultyPicker, SlotModal, TimetableGrid, batchLabel, changedKeys, facultyName, fmtDate, nowHHMM, slotLabel, subjectTitle, todayDay, weekOfSemester } from "./shared";
 
-type Tab = "today" | "week" | "sections" | "rooms" | "courses" | "students" | "alerts" | "people";
+type Tab = "overview" | "today" | "week" | "sections" | "rooms" | "courses" | "students" | "alerts" | "people";
 const FID_KEY = "tt_fid";
-const TABS: [Tab, string][] = [["today", "Today"], ["week", "My week"], ["sections", "Sections"], ["rooms", "Rooms"], ["courses", "Courses"], ["students", "Students"], ["alerts", "Alerts"], ["people", "Faculty"]];
+const TABS: [Tab, string][] = [["overview", "Overview"], ["today", "Today"], ["week", "My week"], ["sections", "Sections"], ["rooms", "Rooms"], ["courses", "Courses"], ["students", "Students"], ["alerts", "Alerts"], ["people", "Faculty"]];
 
 const TAB_KEY = "tt_tab";
 
 /** `base` = API prefix of this copy of the system ("" for the original, "/2026" for the current semester). */
-export function Portal({ initial, base = "", adminPath = "/admin" }: { initial?: PublicPayload | null; base?: string; adminPath?: string } = {}) {
-  return <SpaceCtx.Provider value={{ base, admin: adminPath }}><PortalInner initial={initial} /></SpaceCtx.Provider>;
+export function Portal({ children, initial, base = "", adminPath = "/admin" }: { children?: React.ReactNode; initial?: PublicPayload | null; base?: string; adminPath?: string } = {}) {
+  return <SpaceCtx.Provider value={{ base, admin: adminPath }}><PortalInner initial={initial}>{children}</PortalInner></SpaceCtx.Provider>;
 }
 
-function PortalInner({ initial }: { initial?: PublicPayload | null }) {
+function PortalInner({ children, initial }: { children?: React.ReactNode; initial?: PublicPayload | null }) {
   const { base, admin } = useSpace();
   const [payload, setPayload] = useState<PublicPayload | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
   const [fid, setFid] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("today");
+  const [tab, setTab] = useState<Tab>("overview");
   const [picking, setPicking] = useState(false);
   const [modal, setModal] = useState<Slot | null>(null);
   const [tick, setTick] = useState(0);
@@ -39,9 +41,10 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
       if (fromLink) { localStorage.setItem(FID_KEY, fromLink); setFid(fromLink); }
       else setFid(localStorage.getItem(FID_KEY));
     } catch { if (fromLink) setFid(fromLink); }
+    if (fromLink) setTab("today");
     if (params.get("alerts")) setTab("alerts");
     else if (params.get("reminders")) setTab("today");
-    else { try { const t = localStorage.getItem(TAB_KEY) as Tab | null; if (t && TABS.some(([k]) => k === t)) setTab(t); } catch {} }
+    else if (!fromLink) { try { const t = localStorage.getItem(TAB_KEY) as Tab | null; if (t === "today" && !localStorage.getItem(FID_KEY)) setTab("overview"); else if (t && TABS.some(([k]) => k === t)) setTab(t); } catch {} }
     // Deep links from the static pages and search results: #section=26BT01, #faculty=GVN, #room=CR05, #course=CODE, or just #rooms.
     const h = decodeURIComponent(location.hash.slice(1));
     const m = h.match(/^(section|room|faculty|course)=(.+)$/);
@@ -54,7 +57,18 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
 
   const data = payload?.data ?? null;
   const me: Faculty | null = useMemo(() => (data && fid ? data.faculty.find((f) => f.id === fid) ?? null : null), [data, fid]);
-  useEffect(() => { if (data && !me) setPicking(true); }, [data, me]);
+  useEffect(() => {
+    function shortcuts(e: KeyboardEvent) {
+      if (e.key === "Escape") { setPicking(false); setModal(null); setSearch(""); }
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".modal-bg")) return;
+      if ((e.target as HTMLElement)?.closest("input,textarea,select,[contenteditable]")) return;
+      e.preventDefault();
+      document.getElementById("global-search")?.focus();
+    }
+    document.addEventListener("keydown", shortcuts);
+    return () => document.removeEventListener("keydown", shortcuts);
+  }, []);
+
 
   const mySlots = useMemo(() => (data && me ? data.slots.filter((s) => s.facultyIds.includes(me.id)) : []), [data, me]);
   const seenVersions = useMemo(() => new Set((payload?.acks ?? []).filter((a) => a.facultyId === me?.id).map((a) => a.versionId)), [payload, me]);
@@ -65,18 +79,17 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
   const myPrefs: Prefs | undefined = useMemo(() => payload?.prefs.find((p) => p.facultyId === me?.id), [payload, me]);
   const seenAt = useMemo(() => new Map((payload?.acks ?? []).filter((a) => a.facultyId === me?.id).map((a) => [a.versionId, a.seenAt])), [payload, me]);
 
-  // Opening the timetable counts as having seen it: every update that affects this person
-  // is marked seen (with the time of this visit) as soon as their timetable is on screen.
+  // Only acknowledge updates when the faculty member opens Alerts.
   const acked = useRef(new Set<string>());
   useEffect(() => {
-    if (!payload || !me) return;
+    if (tab !== "alerts" || !payload || !me) return;
     const due = payload.recentPublishes.filter((p) => !seenVersions.has(p.id) && (p.changes.length === 0 || p.changes.some((c) => c.affectedFacultyIds.includes(me.id))) && !acked.current.has(`${me.id}:${p.id}`));
     if (!due.length) return;
     for (const p of due) acked.current.add(`${me.id}:${p.id}`);
     Promise.all(due.map((p) => fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: p.id, facultyId: me.id }) }).catch(() => null))).then(() => load());
-  }, [payload, me, seenVersions]);
+  }, [tab, payload, me, seenVersions]);
 
-  const pick = (f: Faculty) => { try { localStorage.setItem(FID_KEY, f.id); } catch {} setFid(f.id); setPicking(false); };
+  const pick = (f: Faculty) => { try { localStorage.setItem(FID_KEY, f.id); } catch {} setFid(f.id); setPicking(false); if (tab !== "week") pickTab("today"); };
   const pickTab = (k: Tab) => { setTab(k); setJump(null); try { localStorage.setItem(TAB_KEY, k); } catch {} };
   const go = (kind: "section" | "room" | "faculty" | "course", id: string) => { setJump({ kind, id }); setTab(kind === "section" ? "sections" : kind === "room" ? "rooms" : kind === "course" ? "courses" : "people"); setSearch(""); };
 
@@ -84,12 +97,16 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
   if (!payload) return <Shell><LoadingScreen /></Shell>;
   if (!data || !payload.version) return (
     <Shell site={payload.site}>
-      <div className="container"><div className="card empty">
-        <div className="empty-art">📅</div>
-        <h2>No timetable published yet</h2>
-        <p className="muted">When the Time Table Committee publishes the semester timetable, this page fills in on its own and every faculty member can open it from this same link.</p>
-        <a className="btn" href={admin}>TTC sign-in</a>
-      </div></div>
+      <div className="container">
+        <section className="card awaiting">
+          <div className="empty">
+            <div className="eyebrow">JUIT SOLAN</div>
+            <h2>Semester <em>timetable</em></h2>
+            <p>The committee hasn’t published a schedule yet. Classes will appear here when it’s ready.</p>
+            <a className="btn primary" href={admin}>TTC sign-in <Glyph name="arrow" /></a>
+          </div>
+        </section>
+      </div>
     </Shell>
   );
 
@@ -97,47 +114,56 @@ function PortalInner({ initial }: { initial?: PublicPayload | null }) {
   const results = search.trim().length >= 2 ? searchAll(data, search.trim()) : null;
 
   return (
-    <Shell site={payload.site} right={
-      <>
-        {weekInfo && <span className="pill">{weekInfo}</span>}
-        <button className="btn sm who" onClick={() => setPicking(true)} title="Switch person">{me ? <><span className="avatar">{initials(me.name)}</span>{me.name}</> : "Choose your name"}</button>
-      </>
-    }>
-      <div className="container">
-        <div className="toolbar no-print">
-          <div className="tabs" role="tablist" aria-label="Timetable views">
-            {TABS.map(([k, label]) => (
-              <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => pickTab(k)}>{label}{k === "alerts" && unseen > 0 && <span className="badge" aria-label={`${unseen} unseen`}>{unseen}</span>}</button>
-            ))}
-          </div>
-          <div className="search-wrap">
-            <input id="global-search" type="search" placeholder="Find a course, section, room or person…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setSearch(""); }} onBlur={() => setTimeout(() => setSearch(""), 180)} />
+    <Shell site={payload.site} search={<div className="search-wrap" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setSearch(""); }}>
+            <input id="global-search" type="search" aria-label="Search timetables" placeholder="Search timetables…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") e.currentTarget.blur(); if (e.key === "Enter" && results?.length) go(results[0].kind, results[0].id); }}  />
+            {!search && <kbd>/</kbd>}
             {results && (
               <div className="search-results">
                 {results.length === 0 && <div className="muted small" style={{ padding: 10 }}>Nothing matches “{search}”.</div>}
-                {results.map((r) => <button key={r.kind + r.id} onClick={() => go(r.kind, r.id)}><span className={`pill light`}>{r.kind}</span> {r.label}<small>{r.sub}</small></button>)}
+                {results.map((r) => <button onMouseDown={e => e.preventDefault()} key={r.kind + r.id} onClick={() => go(r.kind, r.id)}><span className={`pill light`}>{r.kind}</span> {r.label}<small>{r.sub}</small></button>)}
               </div>
             )}
+          </div>} right={
+      <>
+        <ThemeToggle />
+        <button className="btn sm who" onClick={() => setPicking(true)} title={me ? "Switch faculty profile" : "Select faculty profile"}>{me ? <><span className="avatar">{initials(me.name)}</span>{me.name}</> : <><Glyph name="person" />Select profile</>}<Glyph name="down" size={15} /></button>
+      </>
+    }>
+      <div className="container workspace">
+        <div className="portal-tabs no-print">
+          <div className="tabs" role="tablist" aria-label="Timetable views">
+            {TABS.filter(([k]) => k !== "today" || me).map(([k, label]) => (
+              <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => pickTab(k)}><Glyph name={k === "overview" ? "today" : k === "today" ? "time" : k} />{label}{k === "alerts" && unseen > 0 && <span className="badge" aria-label={`${unseen} unseen`}>{unseen}</span>}</button>
+            ))}
           </div>
         </div>
 
-        {tab === "today" && me && <Today me={me} slots={mySlots} payload={payload} prefs={myPrefs} unseen={unseen} goAlerts={() => setTab("alerts")} onCell={setModal} tick={tick} onPrefs={load} />}
-        {tab === "today" && !me && <div className="card empty"><div className="empty-art">👋</div><h2>Welcome</h2><p className="muted">Choose your name once and this device will remember you. No password needed.</p><button className="btn primary" onClick={() => setPicking(true)}>Choose my name</button></div>}
+        <div key={tab} className="portal-view">
+        {me && tab === "today" && <div className="day-heading"><h2>{me.name}</h2><span>{weekInfo}</span></div>}
+        {tab === "today" && me && <Today me={me} slots={mySlots} payload={payload} prefs={myPrefs} onCell={setModal} tick={tick} onPrefs={load} />}
+        {(tab === "overview" || (tab === "today" && !me)) && <Schedule data={data} onCell={setModal} />}
         {tab === "week" && me && <MyWeek me={me} slots={mySlots} payload={payload} onCell={setModal} />}
-        {tab === "week" && !me && <div className="card"><p>Pick your name to see your week.</p><button className="btn primary" onClick={() => setPicking(true)}>Choose my name</button></div>}
+        {tab === "week" && !me && <div className="card empty"><h2>My teaching week</h2><button className="btn primary" onClick={() => setPicking(true)}>Select your faculty profile</button></div>}
         {tab === "sections" && <Sections payload={payload} onCell={setModal} initial={jump?.kind === "section" ? jump.id : undefined} />}
         {tab === "rooms" && <Rooms payload={payload} onCell={setModal} initial={jump?.kind === "room" ? jump.id : undefined} />}
         {tab === "students" && <Students />}
         {tab === "courses" && <Courses payload={payload} onCell={setModal} onFaculty={(id) => go("faculty", id)} initial={jump?.kind === "course" ? jump.id : undefined} />}
-        {tab === "alerts" && <Alerts payload={payload} me={me} seen={seenVersions} seenAt={seenAt} onAck={async (vid) => { if (!me) return; await fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: vid, facultyId: me.id }) }); load(); }} />}
+        {tab === "alerts" && <Alerts unseen={unseen} payload={payload} me={me} seen={seenVersions} seenAt={seenAt} onAck={async (vid) => { if (!me) return; await fetch(`${base}/api/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versionId: vid, facultyId: me.id }) }); load(); }} />}
         {tab === "people" && <People payload={payload} me={me} onCell={setModal} initial={jump?.kind === "faculty" ? jump.id : undefined} />}
 
-        <div className="footer">
-          Version {payload.version.id} · published {fmtDate(payload.version.publishedAt)} · {payload.site.institute}
-          <br />Only the Time Table Committee can publish changes. If something looks wrong, reply to the timetable email.
         </div>
       </div>
-      {picking && <FacultyPicker faculty={data.faculty} onPick={pick} onClose={me ? () => setPicking(false) : undefined} />}
+      {children}
+      <footer className="site-footer">
+        <div className="container footer">
+          <span>Version {payload.version.id} · published {fmtDate(payload.version.publishedAt)} · {payload.site.institute}</span>
+          {!base && <nav className="footer-links" aria-label="Resources">
+            <a href="#browse-h">Directory</a>
+            <a href="#faq-h">Help & FAQ</a>
+          </nav>}
+        </div>
+      </footer>
+      {picking && <FacultyPicker faculty={data.faculty} onPick={pick} title="Select your faculty profile" onClose={() => setPicking(false)} />}
       {modal && <SlotModal slot={modal} data={data} onClose={() => setModal(null)} />}
     </Shell>
   );
@@ -165,20 +191,19 @@ function searchAll(data: NonNullable<PublicPayload["data"]>, q: string) {
   return out.slice(0, 12);
 }
 
-function Shell({ children, site, right }: { children: React.ReactNode; site?: PublicPayload["site"]; right?: React.ReactNode }) {
+function Shell({ children, site, right, search }: { search?: React.ReactNode; children: React.ReactNode; site?: PublicPayload["site"]; right?: React.ReactNode }) {
   return (
     <>
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <div className="brand-mark">TT</div>
-            <div><div className="brand-title">JUIT Timetable</div><div className="sub">{site?.department ?? "JUIT Solan"}</div></div>
+            <span className="brand-crest" aria-hidden="true" />
+            <div><div className="brand-title"><strong>JUIT</strong> Timetable</div><div className="sub">{site?.department ?? "JUIT Solan"}</div></div>
           </div>
-          <div className="topbar-actions">{right}</div>
+          {search}<div className="topbar-actions">{right ?? <ThemeToggle />}</div>
         </div>
       </header>
       {children}
-      <ThemeToggle />
     </>
   );
 }
@@ -188,24 +213,22 @@ function minutesUntil(hhmm: string, now: string) {
   return h1 * 60 + m1 - (h2 * 60 + m2);
 }
 
-function Today({ me, slots, payload, prefs, unseen, goAlerts, onCell, tick, onPrefs }: { me: Faculty; slots: Slot[]; payload: PublicPayload; prefs?: Prefs; unseen: number; goAlerts: () => void; onCell: (s: Slot) => void; tick: number; onPrefs: () => void }) {
+function Today({ me, slots, payload, prefs, onCell, tick, onPrefs }: { me: Faculty; slots: Slot[]; payload: PublicPayload; prefs?: Prefs; onCell: (s: Slot) => void; tick: number; onPrefs: () => void }) {
   void tick;
   const day = todayDay();
   const now = nowHHMM();
   const todays = day ? slots.filter((s) => s.day === day).sort((a, b) => a.period - b.period) : [];
   const current = todays.find((s) => (s.start ?? "") <= now && (s.end ?? "99") > now);
   const next = todays.find((s) => (s.start ?? "99") > now);
-  const site = payload.site;
-  const ics = `${site.url.replace(/\/$/, "")}/api/ics/${me.id}`;
-  const activeAnns = payload.announcements.filter((a) => audienceIncludes(a, me, payload)).slice(0, 3);
+  const { base } = useSpace();
+  const portalUrl = typeof window === "undefined" ? payload.site.url : window.location.origin + base;
+  const facultyId = encodeURIComponent(me.id);
+  const ics = `${portalUrl}/api/ics/${facultyId}`;
   const remaining = todays.filter((s) => (s.end ?? "99") > now).length;
 
   return (
     <div className="grid two">
       <div className="stack">
-        {unseen > 0 && <div className="notice warn row between"><span><b>{unseen} timetable update{unseen > 1 ? "s" : ""}</b> you haven't seen yet.</span><button className="btn sm" onClick={goAlerts}>View alerts</button></div>}
-        {activeAnns.map((a) => <div key={a.id} className="notice info"><b>{a.title}</b><div className="small" style={{ whiteSpace: "pre-wrap" }}>{a.body}</div></div>)}
-
         {day && todays.length > 0 && (
           <div className="now-strip">
             {current ? (
@@ -221,7 +244,7 @@ function Today({ me, slots, payload, prefs, unseen, goAlerts, onCell, tick, onPr
 
         <div className="card">
           <div className="row between">
-            <h2>{day ? `Today, ${day}` : "Sunday"}</h2>
+            <h2>Today’s classes</h2>
             <div className="row">
               {day && remaining > 0 && remaining < todays.length && <span className="pill light">{remaining} left</span>}
               <DownloadButton kind="faculty" id={me.id} label="Download my week" />
@@ -231,11 +254,11 @@ function Today({ me, slots, payload, prefs, unseen, goAlerts, onCell, tick, onPr
           {day && todays.length === 0 && <p className="muted">No classes today. Enjoy the free day.</p>}
           <div className="stack" style={{ marginTop: 10 }}>
             {todays.map((s) => (
-              <div key={s.key} className={`today-item ${s === current ? "live" : s === next ? "next" : (s.end ?? "99") <= now ? "past" : ""}`} onClick={() => onCell(s)} style={{ cursor: "pointer" }}>
+              <button key={s.key} className={`today-item ${s === current ? "live" : s === next ? "next" : (s.end ?? "99") <= now ? "past" : ""}`} onClick={() => onCell(s)} style={{ cursor: "pointer" }}>
                 <div className="time">{s.start}<small>P{s.period} · to {s.end}</small></div>
                 <div className="what"><b>{s.subjectCode}{subjectTitle(s.subjectCode, s.subjectName) ? ` ${s.subjectName}` : ""}</b><span>{slotLabel(s)} · {s.type}{s.facultyIds.length > 1 ? ` · with ${s.facultyIds.filter((id) => id !== me.id).map((id) => facultyName(payload.data!, id)).join(", ")}` : ""}{s.notes ? ` · ${s.notes}` : ""}</span></div>
                 <div className="room-chip">{s.room}</div>
-              </div>
+              </button>
             ))}
           </div>
         </div>
@@ -262,7 +285,7 @@ function Today({ me, slots, payload, prefs, unseen, goAlerts, onCell, tick, onPr
           <div className="stack small">
             <div className="row between"><span>Calendar subscription (Google / Outlook / iPhone). Updates itself when the timetable changes.</span><CopyButton text={ics} label="Copy link" /></div>
             <code className="small" style={{ wordBreak: "break-all" }}>{ics}</code>
-            <div className="row between"><span>Your personal link to this page</span><CopyButton text={`${site.url.replace(/\/$/, "")}/?f=${me.id}`} label="Copy" /></div>
+            <div className="row between"><span>Your personal link to this page</span><CopyButton text={`${portalUrl}/?f=${facultyId}`} label="Copy" /></div>
             <div className="row" data-print-action><button className="btn sm" onClick={() => window.print()}>Print my week</button></div>
           </div>
         </div>
@@ -325,7 +348,7 @@ function MyWeek({ me, slots, payload, onCell }: { me: Faculty; slots: Slot[]; pa
   return (
     <div className="card">
       <div className="row between">
-        <h2>{me.name} — weekly timetable</h2>
+        <h2>{me.name} · weekly timetable</h2>
         <div className="row"><span className="muted small">{slots.length} periods{changed.size > 0 ? ` · ${changed.size} changed in the latest publish (outlined)` : ""}</span><DownloadButton kind="faculty" id={me.id} label="Download my timetable" /></div>
       </div>
       <TimetableGrid slots={slots} periods={payload.data!.periods} mode="faculty" changed={changed} onCell={onCell} />
@@ -390,7 +413,7 @@ function Rooms({ payload, onCell, initial }: { payload: PublicPayload; onCell: (
         </div>
       </div>
       <TimetableGrid slots={slots} periods={data.periods} mode="room" changed={changedKeys(liveChangesOf(payload))} onCell={onCell} />
-      <p className="muted small" style={{ marginTop: 8 }}>Empty cells are free periods for this room — useful for extra classes and make-up sessions.</p>
+      <p className="muted small" style={{ marginTop: 8 }}>Empty cells are free periods for this room. Use them to plan make-up classes.</p>
     </div>
   );
 }
@@ -413,10 +436,10 @@ function Students() {
   return (
     <div className="card">
       <div className="row between" style={{ flexWrap: "wrap", gap: 8 }}>
-        <div><h2>Students by batch</h2><p className="muted small" style={{ margin: "4px 0 0" }}>Tick the batches you need — one Excel file with a sheet per batch (enrollment no, name, email){info.total ? ` · ${info.total.toLocaleString("en-IN")} students in ${info.batches.length} batches` : ""}{info.updatedAt ? ` · list ${(info as any).builtIn ? "as of" : "updated"} ${(info as any).builtIn ? info.updatedAt : fmtDate(info.updatedAt)}` : ""}.</p></div>
+        <div><h2>Students by batch</h2><p className="muted small" style={{ margin: "4px 0 0" }}>Tick the batches you need · one Excel file with a sheet per batch (enrollment no, name, email){info.total ? ` · ${info.total.toLocaleString("en-IN")} students in ${info.batches.length} batches` : ""}{info.updatedAt ? ` · list ${(info as any).builtIn ? "as of" : "updated"} ${(info as any).builtIn ? info.updatedAt : fmtDate(info.updatedAt)}` : ""}.</p></div>
         <div className="row" style={{ gap: 8 }}>
           <input type="search" placeholder="Filter batches…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 160 }} />
-          <a className={`btn sm primary ${sel.length ? "" : "disabled"}`} href={sel.length ? href : undefined} download data-export={sel.length ? "students" : undefined} data-export-id={sel.join(",")} aria-disabled={!sel.length} onClick={(e) => { if (!sel.length) e.preventDefault(); }}>⬇ Download {sel.length ? `${sel.length} batch${sel.length === 1 ? "" : "es"} · ${count} students` : "— pick batches"}</a>
+          <a className={`btn sm primary ${sel.length ? "" : "disabled"}`} href={sel.length ? href : undefined} download data-export={sel.length ? "students" : undefined} data-export-id={sel.join(",")} aria-disabled={!sel.length} onClick={(e) => { if (!sel.length) e.preventDefault(); }}>⬇ Download {sel.length ? `${sel.length} batch${sel.length === 1 ? "" : "es"} · ${count} students` : "after choosing batches"}</a>
           {sel.length > 0 && <button className="btn sm" onClick={() => setPicked(new Set())}>Clear</button>}
         </div>
       </div>
@@ -463,7 +486,7 @@ function Courses({ payload, onCell, onFaculty, initial }: { payload: PublicPaylo
       </div>
       {course && (
         <>
-          <p className="muted small" style={{ margin: "6px 0 12px" }}><b>{course.code}</b>{subjectTitle(course.code, course.name) ? ` — ${course.name}` : ""} · {[...course.semesters].join(", ")} · {course.slots.length} periods/week · {byFaculty.length} faculty</p>
+          <p className="muted small" style={{ margin: "6px 0 12px" }}><b>{course.code}</b>{subjectTitle(course.code, course.name) ? ` · ${course.name}` : ""} · {[...course.semesters].join(", ")} · {course.slots.length} periods/week · {byFaculty.length} faculty</p>
           {byFaculty.length === 0 && <div className="muted small">No faculty assigned yet (TBA).</div>}
           <div className="grid cards">
             {byFaculty.map((f) => {
@@ -474,10 +497,10 @@ function Courses({ payload, onCell, onFaculty, initial }: { payload: PublicPaylo
                 <div key={f.id} className="person">
                   <div className="row between"><div><b>{f.name}</b>{f.name !== f.id && <span className="muted small"> · {f.id}</span>}{f.dept && <div className="muted small">{f.dept}</div>}</div><span className="pill info">{f.slots.length}/wk</span></div>
                   <div className="small" style={{ marginTop: 6 }}>{types.map((t) => <span key={t} className={`pill light`} style={{ marginRight: 4 }}>{t}</span>)}</div>
-                  <div className="muted small" style={{ marginTop: 6 }}>Sections: {sections.length ? sections.join(", ") : "—"}</div>
+                  <div className="muted small" style={{ marginTop: 6 }}>Sections: {sections.length ? sections.join(", ") : "N/A"}</div>
                   <div className="muted small">Rooms: {rooms.join(", ")}</div>
                   <div className="small" style={{ marginTop: 6 }}>{f.slots.slice().sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.period - b.period).map((s) => <button key={s.key} className="linkish" onClick={() => onCell(s)}>{s.day} P{s.period}</button>)}</div>
-                  <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => onFaculty(f.id)}>Full timetable</button></div>
+                  <div className="person-actions"><button className="btn sm" onClick={() => onFaculty(f.id)}>Full timetable</button></div>
                 </div>
               );
             })}
@@ -488,7 +511,7 @@ function Courses({ payload, onCell, onFaculty, initial }: { payload: PublicPaylo
   );
 }
 
-function Alerts({ payload, me, seen, seenAt, onAck }: { payload: PublicPayload; me: Faculty | null; seen: Set<number>; seenAt: Map<number, string>; onAck: (versionId: number) => void }) {
+function Alerts({ payload, me, seen, seenAt, onAck, unseen }: { unseen: number; payload: PublicPayload; me: Faculty | null; seen: Set<number>; seenAt: Map<number, string>; onAck: (versionId: number) => void }) {
   const [filter, setFilter] = useState<"mine" | "all">(me ? "mine" : "all");
   const anns = payload.announcements.filter((a) => filter === "all" || audienceIncludes(a, me, payload));
   const pubs = payload.recentPublishes.map((p) => ({ ...p, shown: filter === "mine" && me ? p.changes.filter((c) => c.affectedFacultyIds.includes(me.id)) : p.changes })).filter((p) => p.changes.length === 0 || p.shown.length > 0 || filter === "all");
@@ -501,6 +524,7 @@ function Alerts({ payload, me, seen, seenAt, onAck }: { payload: PublicPayload; 
           <button className={`tab ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>Department-wide</button>
         </div>
       </div>
+      {unseen > 0 && <div className="notice warn"><b>{unseen} unread timetable update{unseen > 1 ? "s" : ""}</b></div>}
       {anns.map((a) => (
         <div key={"a" + a.id} className="alert-group">
           <div className="alert-head"><b>Announcement · {a.title}</b><span className="muted small">{fmtDate(a.createdAt)}</span></div>
@@ -513,7 +537,7 @@ function Alerts({ payload, me, seen, seenAt, onAck }: { payload: PublicPayload; 
           <div key={p.id} className="alert-group">
             <div className="alert-head">
               <div><b>Timetable version {p.id}</b> <span className="muted small">· {fmtDate(p.publishedAt)} · {p.changes.length === 0 ? "first publish of the semester" : `${p.changes.length} change${p.changes.length > 1 ? "s" : ""}${filter === "mine" ? `, ${p.shown.length} affecting you` : ""}`}</span></div>
-              {me && mineAffected && (seen.has(p.id) ? <span className="pill good" title="Marked automatically when you opened your timetable">✓ Seen · {fmtDate(seenAt.get(p.id) ?? "")}</span> : <span className="pill warn">Marking as seen…</span>)}
+              {me && mineAffected && (seen.has(p.id) ? <span className="pill good" title="Marked automatically when you opened Alerts">✓ Seen · {fmtDate(seenAt.get(p.id) ?? "")}</span> : <span className="pill warn">Marking as seen…</span>)}
             </div>
             {p.note && <div className="alert-note"><b>TTC note:</b> {p.note}</div>}
             {p.shown.slice(0, 60).map((c) => <ChangeRow key={c.id} c={c} mine={!!me && c.affectedFacultyIds.includes(me.id)} />)}
@@ -543,35 +567,46 @@ function People({ payload, me, onCell, initial }: { payload: PublicPayload; me: 
   const free = DAYS.map((d) => ({ d, periods: data.periods.filter((p) => !p.isBreak && !busy.has(`${d}|${p.number}`)).map((p) => p.number) }));
   const viewing = view ? data.faculty.find((f) => f.id === view) : null;
   return (
-    <div className="grid two">
-      <div className="card">
-        <div className="row between"><h2>Faculty directory</h2><input type="search" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 200 }} /></div>
-        <p className="muted small" style={{ margin: "4px 0 8px" }}>Tick people to find periods when all of them are free.</p>
+    <div className="grid two people-layout">
+      <div className="card directory">
+        <div className="row between"><h2>Faculty directory</h2>
+          <div className="search-wrap"><input type="search" aria-label="Search faculty directory" placeholder="Name, ID or department" value={q} onChange={e => setQ(e.target.value)} /></div>
+        </div>
+        <div className="selection-meta">
+          <span aria-live="polite">{sel.length ? sel.length + " selected" : "Select faculty to compare free periods."}</span>
+          {sel.length > 0 && <button onClick={() => setSel([])}>Clear selection</button>}
+        </div>
         <div className="table-wrap">
-          <table><thead><tr><th></th><th>Name</th><th>Load</th><th>Contact</th><th></th></tr></thead>
-            <tbody>{list.map((f) => (
-              <tr key={f.id}>
-                <td><input type="checkbox" checked={sel.includes(f.id)} onChange={(e) => setSel(e.target.checked ? [...sel, f.id] : sel.filter((x) => x !== f.id))} title="Include in free-slot finder" /></td>
-                <td><b>{f.name}</b><div className="muted small">{[f.id !== f.name ? f.id : "", f.department, f.designation, f.role !== "Faculty" ? f.role : "", f.onLeave ? "on leave" : ""].filter(Boolean).join(" · ")}</div></td>
-                <td>{load(f.id)}/wk</td>
-                <td className="small">{f.email ? <a href={`mailto:${f.email}`}>{f.email}</a> : <span className="muted">—</span>}{f.phone ? <div>{f.phone}</div> : null}</td>
-                <td><button className="btn sm" onClick={() => setView(f.id)}>Timetable</button></td>
+          <table aria-label="Faculty directory"><thead><tr><th aria-label="Select"></th><th>Faculty</th><th>Load</th><th aria-label="Schedule"></th></tr></thead>
+            <tbody>{list.map(f => (
+              <tr key={f.id} className={sel.includes(f.id) ? "included" : ""}>
+                <td><label className="tick-hit"><input type="checkbox" checked={sel.includes(f.id)} onChange={e => setSel(e.target.checked ? [...sel, f.id] : sel.filter(x => x !== f.id))} aria-label={"Compare availability for "+f.name} /></label></td>
+                <td><b>{f.name}</b><div className="muted small">{[f.id !== f.name ? f.id : "", f.department, f.designation, f.role !== "Faculty" ? f.role : "", f.onLeave ? "on leave" : ""].filter(Boolean).join(" · ")}</div>
+                  {f.email && <a className="small" href={`mailto:${f.email}`}>{f.email}</a>}
+                  {f.phone && <div className="small">{f.phone}</div>}
+                </td>
+                <td><span className="weekly-load">{load(f.id)}/wk</span></td>
+                <td><button className="btn sm" aria-label={"Timetable for "+f.name} aria-pressed={view===f.id} onClick={() => {
+                  setView(f.id);
+                  if (window.matchMedia("(max-width: 900px)").matches) requestAnimationFrame(()=>document.getElementById("faculty-week")?.scrollIntoView({block:"start"}));
+                }}><Glyph name="week" size={15}/>Timetable</button></td>
               </tr>
             ))}</tbody></table>
+          {!list.length && <p className="muted">No matches. Try another name or department.</p>}
         </div>
       </div>
       <div className="stack">
         {viewing && (
-          <div className="card">
+          <div className="card" id="faculty-week">
             <div className="row between"><h2>{viewing.name}</h2><div className="row"><DownloadButton kind="faculty" id={viewing.id} label="Download" /><button className="btn sm" onClick={() => setView(null)}>Close</button></div></div>
             <TimetableGrid slots={data.slots.filter((s) => s.facultyIds.includes(viewing.id))} periods={data.periods} mode="faculty" onCell={onCell} />
           </div>
         )}
         <div className="card">
           <h2>Common free periods</h2>
-          {sel.length === 0 ? <p className="muted">Nobody selected. Tick names in the directory.</p> : (
-            <div className="table-wrap"><table><thead><tr><th>Day</th><th>Free for {sel.map((id) => facultyName(data, id).split(" ").slice(-1)[0]).join(", ")}</th></tr></thead>
-              <tbody>{free.map((r) => <tr key={r.d}><td><b>{r.d}</b></td><td>{r.periods.length ? r.periods.map((p) => `P${p}`).join(", ") : <span className="muted">none</span>}</td></tr>)}</tbody></table></div>
+          {sel.length === 0 ? <p className="muted">Choose names in the directory to see when everyone is free.</p> : (
+            <div className="table-wrap"><table><thead><tr><th>Day</th><th style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>Free for {sel.map((id) => facultyName(data, id)).join(", ")}</th></tr></thead>
+              <tbody>{free.map((r) => <tr key={r.d}><td><b>{r.d}</b></td><td>{r.periods.length ? r.periods.map(p => <span className="period-chip" key={p}>P{p}</span>) : <span className="muted">none</span>}</td></tr>)}</tbody></table></div>
           )}
         </div>
       </div>

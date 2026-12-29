@@ -10,7 +10,7 @@ const description = "Official class timetable of Jaypee University of Informatio
 
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
-  title: { default: `${title} — Time Table Committee, JUIT Solan`, template: `%s · ${title}` },
+  title: { default: `${title} · Time Table Committee, JUIT Solan`, template: `%s · ${title}` },
   description,
   applicationName: title,
   keywords: ["JUIT timetable", "JUIT Solan timetable", "Jaypee University of Information Technology timetable", "JUIT class schedule", "JUIT faculty timetable", "JUIT Waknaghat timetable", "Time Table Committee JUIT", "JUIT TTC", "JUIT section timetable", "JUIT room timetable"],
@@ -21,11 +21,11 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
   openGraph: {
     type: "website", locale: "en_IN", url: site.url, siteName: title,
-    title: `${title} — current semester, always up to date`,
+    title: `${title} · current semester, always up to date`,
     description,
-    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "JUIT Timetable — Time Table Committee" }],
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "JUIT Timetable · Time Table Committee" }],
   },
-  twitter: { card: "summary_large_image", title: `${title} — Time Table Committee, JUIT Solan`, description, images: ["/opengraph-image"] },
+  twitter: { card: "summary_large_image", title: `${title} · Time Table Committee, JUIT Solan`, description, images: ["/opengraph-image"] },
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
   manifest: "/manifest.webmanifest",
   icons: { icon: [{ url: "/icon", type: "image/png", sizes: "512x512" }], apple: [{ url: "/apple-icon", type: "image/png", sizes: "180x180" }] },

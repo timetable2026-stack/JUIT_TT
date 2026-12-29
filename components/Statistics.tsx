@@ -50,7 +50,7 @@ export function Statistics({ src, heading }: { src?: string; heading?: string } 
         <div className="grid stats" style={{ marginTop: 14 }}>
           <div className="stat"><div className="n">{o.avgLoad}</div><div className="l">average load / week</div></div>
           <div className="stat"><div className="n">{o.medianLoad}</div><div className="l">median load</div></div>
-          <div className="stat"><div className="n">{o.minLoad}–{o.maxLoad}</div><div className="l">lowest – highest</div></div>
+          <div className="stat"><div className="n">{o.minLoad} to {o.maxLoad}</div><div className="l">lowest to highest</div></div>
           <div className="stat"><div className="n">{o.teachingFaculty}</div><div className="l">faculty teaching · {o.departments} depts</div></div>
           <div className="stat"><div className="n">{o.classes}</div><div className="l">classes / week</div></div>
           <div className="stat"><div className="n">{o.lectures} · {o.labs} · {o.tutorials}</div><div className="l">lectures · labs · tutorials</div></div>
@@ -68,7 +68,7 @@ export function Statistics({ src, heading }: { src?: string; heading?: string } 
             <tbody>{st.departments.map((d) => <tr key={d.dept}>
               <td><b>{d.dept}</b>{d.zeroLoad ? <div className="small muted">{d.zeroLoad} with no classes</div> : null}</td><td>{d.faculty}</td>
               <td style={{ minWidth: 150 }}><div className="bar"><span style={{ width: `${(d.avg / maxDept) * 100}%` }} /><b>{d.avg}</b></div></td>
-              <td>{d.median}</td><td className="small">{d.min}–{d.max}</td><td className="small">{d.share}%</td>
+              <td>{d.median}</td><td className="small">{d.min} to {d.max}</td><td className="small">{d.share}%</td>
             </tr>)}</tbody>
           </table></div>
           <p className="muted small" style={{ marginTop: 8 }}>University average {o.avgLoad}; departments above it carry a heavier teaching week per person.</p>
@@ -85,7 +85,7 @@ export function Statistics({ src, heading }: { src?: string; heading?: string } 
 
       <div className="card">
         <div className="row between" style={{ alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <h3 style={{ margin: 0 }}>Busiest hours — classes running in each period</h3>
+          <h3 style={{ margin: 0 }}>Busiest hours · classes running in each period</h3>
           <SearchSelect ariaLabel="Year group for the heatmap" value={heatGroup} options={heatOptions} onChange={setHeatGroup} placeholder="Search a year…" width={240} />
         </div>
         <p className="muted small" style={{ margin: "6px 0 10px" }}>{heatSel ? `${heatSel.group}: ${heatSel.classes} class periods a week, ${heatSel.faculty} faculty engaged.` : `All years: ${heatTotal} class periods a week.`}</p>
@@ -106,7 +106,7 @@ export function Statistics({ src, heading }: { src?: string; heading?: string } 
         </div>
         <div className="table-wrap" style={{ maxHeight: 520, overflowY: "auto" }}><table>
           <thead><tr>{th("name", "Name")}{th("dept", "Dept")}{th("load", "Load/wk")}{th("lectures", "L")}{th("labs", "P")}{th("tutorials", "T")}{th("days", "Days")}{th("maxPerDay", "Max/day")}{th("longestRun", "Longest run")}{th("saturday", "Sat")}{th("courses", "Courses")}{th("sections", "Sections")}{th("vsAvg", "vs avg")}</tr></thead>
-          <tbody>{rows.map((f) => <tr key={f.id}><td><b>{f.name}</b><div className="small muted">{f.id}</div></td><td className="small">{f.dept}</td><td><b>{f.load}</b></td><td>{f.lectures}</td><td>{f.labs}</td><td>{f.tutorials}</td><td>{f.days}</td><td>{f.maxPerDay}<span className="small muted"> {f.busiestDay !== "—" ? f.busiestDay : ""}</span></td><td>{f.longestRun}</td><td>{f.saturday}</td><td>{f.courses}</td><td>{f.sections}</td><td>{f.load ? vs(f.vsAvg) : <span className="pill light">none</span>}</td></tr>)}</tbody>
+          <tbody>{rows.map((f) => <tr key={f.id}><td><b>{f.name}</b><div className="small muted">{f.id}</div></td><td className="small">{f.dept}</td><td><b>{f.load}</b></td><td>{f.lectures}</td><td>{f.labs}</td><td>{f.tutorials}</td><td>{f.days}</td><td>{f.maxPerDay}<span className="small muted"> {f.busiestDay !== "\u2014" ? f.busiestDay : ""}</span></td><td>{f.longestRun}</td><td>{f.saturday}</td><td>{f.courses}</td><td>{f.sections}</td><td>{f.load ? vs(f.vsAvg) : <span className="pill light">none</span>}</td></tr>)}</tbody>
         </table></div>
         <p className="muted small" style={{ marginTop: 8 }}>Click a column heading to sort. “Longest run” is the most back-to-back periods in one day. L = lectures, P = labs, T = tutorials.</p>
       </div>

@@ -100,8 +100,8 @@ function Overview({ status, live, go }: { status: Status; live: VersionRow | nul
   const noEmail = live ? live.faculty.filter((f) => !f.email).length : 0;
   const setup = [
     { ok: true, label: "Website is live", sub: c.site.url },
-    { ok: !!live, label: live ? `Timetable published (version ${live.id})` : "Publish the first timetable", sub: live ? `${live.summary.slots} classes · ${live.summary.faculty} faculty` : "Upload the master Excel — the original grid file works as-is", act: live ? undefined : () => go("upload") },
-    { ok: c.store === "supabase", label: c.store === "supabase" ? "Database connected" : c.store === "ephemeral" ? "Database not connected — data is temporary" : "Database: local file (development only)", sub: c.store === "supabase" ? "Supabase" : c.store === "ephemeral" ? "Everything published is lost on the next deploy. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, then redeploy." : "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY before going live", act: c.store === "supabase" ? undefined : () => go("settings") },
+    { ok: !!live, label: live ? `Timetable published (version ${live.id})` : "Publish the first timetable", sub: live ? `${live.summary.slots} classes · ${live.summary.faculty} faculty` : "Upload the master Excel using the original grid format", act: live ? undefined : () => go("upload") },
+    { ok: c.store === "supabase", label: c.store === "supabase" ? "Database connected" : c.store === "ephemeral" ? "Database not connected. Data is temporary" : "Database: local file (development only)", sub: c.store === "supabase" ? "Supabase" : c.store === "ephemeral" ? "Everything published is lost on the next deploy. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, then redeploy." : "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY before going live", act: c.store === "supabase" ? undefined : () => go("settings") },
     { ok: c.email, label: c.email ? `Email on · ${c.from}` : "Email not configured", sub: c.email ? `Sent ${c.transport === "smtp" ? "from the office mailbox" : "via Resend"}; change alerts and morning reminders go out` : "Set SMTP_USER and SMTP_PASS for the office mailbox; until then emails are logged as skipped", act: () => go("settings") },
     { ok: noEmail === 0 && !!live, label: live ? (noEmail === 0 ? "Every faculty member has an email" : `${noEmail} faculty without an email address`) : "Faculty emails", sub: noEmail ? "Fill the Email column of the Faculty sheet and re-upload, or edit People" : "Nobody will miss an alert", act: noEmail ? () => go("people") : undefined },
     { ok: c.cron, label: c.cron ? "Morning reminders scheduled" : "Morning reminder schedule", sub: c.cron ? `Daily at ${String(status.settings?.reminderHour ?? 7).padStart(2, "0")}:00 IST` : "Set CRON_SECRET in Vercel so the 07:00 run can authenticate", act: c.cron ? () => go("reminders") : () => go("settings") },
@@ -215,7 +215,7 @@ function Upload({ live, onPublished, settings }: { live: VersionRow | null; onPu
 
       {res && (
         <div className="card">
-          <h2>Check — {res.fileName}</h2>
+          <h2>Check · {res.fileName}</h2>
           {res.conversion?.used && (
             <div className="notice info small">
               <b>Read as a grid-format master.</b> Converted {res.conversion.groups.length} year group{res.conversion.groups.length === 1 ? "" : "s"} ({res.conversion.groups.join(", ")}) into {res.summary?.slots ?? 0} classes.
@@ -224,7 +224,7 @@ function Upload({ live, onPublished, settings }: { live: VersionRow | null; onPu
             </div>
           )}
           {res.ok
-            ? <div className="notice good small" style={{ marginTop: 8 }}><b>No blocking errors.</b> {res.summary!.slots} class slots, {res.summary!.faculty} faculty.{warnings.length ? ` ${warnings.length} warning${warnings.length === 1 ? "" : "s"} below — worth a look, not blocking.` : ""}</div>
+            ? <div className="notice good small" style={{ marginTop: 8 }}><b>No blocking errors.</b> {res.summary!.slots} class slots, {res.summary!.faculty} faculty.{warnings.length ? ` ${warnings.length} warning${warnings.length === 1 ? "" : "s"} below. Review them before continuing.` : ""}</div>
             : <div className="notice bad small" style={{ marginTop: 8 }}><b>{errors.length} problem{errors.length === 1 ? "" : "s"} to fix in the Excel</b> before this file can be published. Nothing has changed on the portal. Each line says the sheet, row and what to change.</div>}
           {(errors.length > 0 || warnings.length > 0) && <IssueList issues={[...errors, ...warnings]} />}
         </div>
@@ -232,7 +232,7 @@ function Upload({ live, onPublished, settings }: { live: VersionRow | null; onPu
 
       {res?.ok && (
         <div className="card">
-          <h2>Review {res.isFirstPublish ? "" : `— ${res.summary!.changes} change${res.summary!.changes === 1 ? "" : "s"} affecting ${res.summary!.affectedFaculty} faculty`}</h2>
+          <h2>Review {res.isFirstPublish ? "" : `· ${res.summary!.changes} change${res.summary!.changes === 1 ? "" : "s"} affecting ${res.summary!.affectedFaculty} faculty`}</h2>
           {res.isFirstPublish ? <div className="notice info small">First publish of the semester. Every faculty member with an email receives the full timetable and their personal link.</div>
             : res.changes.length === 0 ? <div className="notice info small">Identical to the live version. Publishing creates a new version number but alerts nobody.</div> : (
               <>
@@ -245,7 +245,7 @@ function Upload({ live, onPublished, settings }: { live: VersionRow | null; onPu
                 {view === "faculty" && byFaculty.map((g) => (
                   <div className="alert-group" key={g.fid} style={{ marginBottom: 8 }}>
                     <div className="alert-head"><b>{g.name}</b><div className="row"><span className="muted small">{g.changes.length} change{g.changes.length === 1 ? "" : "s"} · {facById.get(g.fid)?.email || "no email on file"}</span><button className="btn sm" onClick={() => setPreview(preview === g.fid ? null : g.fid)}>{preview === g.fid ? "Hide email" : "Preview email"}</button></div></div>
-                    {preview === g.fid && <div className="alert-note" style={{ background: "var(--card-2)", color: "inherit" }}><b>Subject:</b> Timetable update: {g.changes.length} change{g.changes.length === 1 ? "" : "s"} to your classes<br /><b>To:</b> {facById.get(g.fid)?.email || "— (not sent: no address)"}<br /><span className="small muted">Lists the changes below, your note, a “View the changes” button (opening it is recorded as seen) and the updated weekly grid.</span></div>}
+                    {preview === g.fid && <div className="alert-note" style={{ background: "var(--card-2)", color: "inherit" }}><b>Subject:</b> Timetable update: {g.changes.length} change{g.changes.length === 1 ? "" : "s"} to your classes<br /><b>To:</b> {facById.get(g.fid)?.email || "No email address"}<br /><span className="small muted">Lists the changes below, your note, a “View the changes” button (opening it is recorded as seen) and the updated weekly grid.</span></div>}
                     {g.changes.map((c) => <ChangeRow key={c.id} c={c} />)}
                   </div>
                 ))}
@@ -265,14 +265,14 @@ function Upload({ live, onPublished, settings }: { live: VersionRow | null; onPu
             <div className="cc-box">
               <div className="row between" style={{ flexWrap: "wrap", gap: 6 }}><b className="small">Copy all changes to</b><span className="muted small">{ccSaved ?? "Each person below gets one email listing every change (not only their own) with the complete faculty timetable attached. Saved for every publish."}</span></div>
               <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                {ccIds.map((id) => { const f = facById.get(id); return <span key={id} className={`pill ${f?.email ? "info" : "warn"}`} title={f?.email || "No email on file — add it in People"}>{f && f.name !== f.id ? `${f.name} (${id})` : id}<button className="x" aria-label="Remove" onClick={() => saveCc(ccIds.filter((x) => x !== id), ccEmails)}>×</button></span>; })}
+                {ccIds.map((id) => { const f = facById.get(id); return <span key={id} className={`pill ${f?.email ? "info" : "warn"}`} title={f?.email || "No email on file. Add it in People"}>{f && f.name !== f.id ? `${f.name} (${id})` : id}<button className="x" aria-label="Remove" onClick={() => saveCc(ccIds.filter((x) => x !== id), ccEmails)}>×</button></span>; })}
                 {ccEmails.map((e) => <span key={e} className="pill light">{e}<button className="x" aria-label="Remove" onClick={() => saveCc(ccIds, ccEmails.filter((x) => x !== e))}>×</button></span>)}
                 <SearchSelect value="" onChange={(v) => { if (v && !ccIds.includes(v)) saveCc([...ccIds, v], ccEmails); }} width={260} placeholder="Add a faculty member…" ariaLabel="Add to the copy list" options={(res.data?.faculty ?? live?.faculty ?? []).filter((f) => !ccIds.includes(f.id)).map((f) => ({ value: f.id, label: f.name && f.name !== f.id ? `${f.name} (${f.id})` : f.id, sub: f.email || "no email on file" }))} />
                 <input type="text" placeholder="or an email address, then Enter" style={{ width: 240 }} onKeyDown={(e) => { if (e.key === "Enter") { const v = (e.target as HTMLInputElement).value.trim().toLowerCase(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && !ccEmails.includes(v)) { saveCc(ccIds, [...ccEmails, v]); (e.target as HTMLInputElement).value = ""; } } }} />
               </div>
               <div style={{ marginTop: 6 }}><input type="text" placeholder="Extra addresses for this publish only (comma-separated, not saved)" value={ccExtra} onChange={(e) => setCcExtra(e.target.value)} /></div>
             </div>
-            {bigChange && <div className="notice warn small"><b>Large change:</b> {res.summary!.changes} changes touch {res.summary!.affectedFaculty} faculty — a big share of the timetable. Double-check this is the right file before publishing.</div>}
+            {bigChange && <div className="notice warn small"><b>Large change:</b> {res.summary!.changes} changes touch {res.summary!.affectedFaculty} faculty. Double-check this is the right file before publishing.</div>}
             {!confirming
               ? <div className="row"><button className="btn primary" disabled={!!busy} onClick={() => setConfirming(true)}>{res.isFirstPublish ? "Publish version 1" : "Publish changes"}</button><span className="muted small">Goes live at once. Any version can be rolled back later.</span></div>
               : <div className="notice info row between"><span>{res.isFirstPublish ? `Publish and email all ${res.summary!.faculty} faculty?` : `Publish ${res.summary!.changes} change${res.summary!.changes === 1 ? "" : "s"}${sendEmail ? ` and email ${res.summary!.affectedFaculty} faculty` : " without email"}?`}</span><span className="row"><button className="btn primary" disabled={!!busy} onClick={publish}>{busy ? "Publishing…" : "Yes, publish"}</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></span></div>}
@@ -354,7 +354,7 @@ function Reminders({ status, live, onDone }: { status: Status; live: VersionRow 
       </div>
 
       <div className="card">
-        <h3>Today — {plan?.label ?? "…"}</h3>
+        <h3>Today · {plan?.label ?? "…"}</h3>
         {plan?.skip && <div className="notice info small">No reminders today: {plan.skip}</div>}
         {plan && !plan.skip && (
           <>
@@ -418,7 +418,7 @@ function Announce({ live, anns, onDone }: { live: VersionRow | null; anns: Annou
     <>
       <div className="card">
         <h2>Post an announcement</h2>
-        <p className="muted small">Shows in the portal's Alerts tab and on the Today screen for the chosen audience; optionally emailed. For holidays, exam notices, a one-day room swap — anything that does not need a new Excel.</p>
+        <p className="muted small">Shows in the portal's Alerts tab and on the Today screen for the chosen audience; optionally emailed. For holidays, exam notices, a one-day room swap, or anything that does not need a new Excel.</p>
         <form className="stack" onSubmit={submit}>
           <div><label className="field" htmlFor="ann-title">Title</label><input id="ann-title" type="text" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} /></div>
           <div><label className="field" htmlFor="ann-body">Message</label><textarea id="ann-body" value={body} onChange={(e) => setBody(e.target.value)} required /></div>
@@ -452,7 +452,7 @@ function Versions({ versions, onDone }: { versions: VersionRow[]; onDone: () => 
       <h2>Versions</h2>
       <p className="muted small">Every upload is kept. Rolling back republishes an older version as a new one, so the portal, alerts and emails stay consistent.</p>
       <div className="table-wrap"><table><thead><tr><th>#</th><th>Status</th><th>File</th><th>Uploaded</th><th>Published</th><th>Slots</th><th>Changes</th><th>Note</th><th></th></tr></thead>
-        <tbody>{versions.map((v) => <tr key={v.id}><td><b>{v.id}</b></td><td><span className={`pill ${v.status === "published" ? "good" : v.status === "draft" ? "warn" : "light"}`}>{v.status}</span></td><td className="small">{v.fileName}</td><td className="small">{fmtDate(v.createdAt)}</td><td className="small">{v.publishedAt ? fmtDate(v.publishedAt) : "—"}</td><td>{v.summary.slots}</td><td>{v.summary.changes}</td><td className="small">{v.note}</td>
+        <tbody>{versions.map((v) => <tr key={v.id}><td><b>{v.id}</b></td><td><span className={`pill ${v.status === "published" ? "good" : v.status === "draft" ? "warn" : "light"}`}>{v.status}</span></td><td className="small">{v.fileName}</td><td className="small">{fmtDate(v.createdAt)}</td><td className="small">{v.publishedAt ? fmtDate(v.publishedAt) : "N/A"}</td><td>{v.summary.slots}</td><td>{v.summary.changes}</td><td className="small">{v.note}</td>
           <td>{v.status === "superseded" && (confirmId === v.id ? <span className="row"><button className="btn sm danger" disabled={busy === v.id} onClick={() => rollback(v)}>Confirm</button><button className="btn sm" onClick={() => setConfirmId(null)}>Cancel</button></span> : <button className="btn sm" onClick={() => setConfirmId(v.id)}>Roll back to this</button>)}</td></tr>)}</tbody></table></div>
     </div>
   );
@@ -476,7 +476,7 @@ function Reach({ versions, acks, onDone }: { versions: VersionRow[]; acks: Ack[]
       <div className="grid stats" style={{ margin: "10px 0" }}><div className="stat"><div className="n">{affected.length}</div><div className="l">faculty affected</div></div><div className="stat"><div className="n">{affected.length - unseen.length}</div><div className="l">marked as seen</div></div><div className="stat"><div className="n">{unseen.length}</div><div className="l">not yet seen</div></div></div>
       <div className="row"><button className="btn primary" disabled={busy || unseen.length === 0} onClick={resend}>{busy ? "Sending…" : `Re-email the ${unseen.length} who have not seen it`}</button>{msg && <span className="small">{msg}</span>}</div>
       <div className="table-wrap" style={{ marginTop: 12 }}><table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Seen at</th></tr></thead>
-        <tbody>{affected.sort((a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)) || a.name.localeCompare(b.name)).map((f) => { const a = acks.find((x) => x.versionId === v.id && x.facultyId === f.id); return <tr key={f.id}><td><b>{f.name}</b></td><td className="small">{f.email || <span className="muted">—</span>}</td><td>{a ? <span className="pill good">Seen</span> : <span className="pill warn">Not seen</span>}</td><td className="small">{a ? fmtDate(a.seenAt) : "—"}</td></tr>; })}</tbody></table></div>
+        <tbody>{affected.sort((a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)) || a.name.localeCompare(b.name)).map((f) => { const a = acks.find((x) => x.versionId === v.id && x.facultyId === f.id); return <tr key={f.id}><td><b>{f.name}</b></td><td className="small">{f.email || <span className="muted">N/A</span>}</td><td>{a ? <span className="pill good">Seen</span> : <span className="pill warn">Not seen</span>}</td><td className="small">{a ? fmtDate(a.seenAt) : "N/A"}</td></tr>; })}</tbody></table></div>
     </div>
   );
 }
@@ -489,13 +489,13 @@ function StudentsAdmin() {
   useEffect(() => { load(); }, []);
   const upload = async (file: File) => {
     setBusy(true); setMsg(null);
-    try { const fd = new FormData(); fd.append("file", file); const r = await fetch(`${base}/api/admin/students`, { method: "POST", body: fd }); const j = await r.json(); if (!r.ok) throw new Error(j.error); setMsg(`${j.saved === j.students ? "Saved" : `Parsed ${j.students} but the database holds ${j.saved} — check the store`}: ${j.students} students in ${j.batches} batches (${j.sheets.map((x: any) => `${x.name}: ${x.rows}`).join(", ")}) · stored in ${j.store}${j.problems?.length ? ` · ${j.problems.length} note(s): ${j.problems.slice(0, 3).join("; ")}` : ""}`); load(); }
+    try { const fd = new FormData(); fd.append("file", file); const r = await fetch(`${base}/api/admin/students`, { method: "POST", body: fd }); const j = await r.json(); if (!r.ok) throw new Error(j.error); setMsg(`${j.saved === j.students ? "Saved" : `Parsed ${j.students} but the database holds ${j.saved}. Check the store`}: ${j.students} students in ${j.batches} batches (${j.sheets.map((x: any) => `${x.name}: ${x.rows}`).join(", ")}) · stored in ${j.store}${j.problems?.length ? ` · ${j.problems.length} note(s): ${j.problems.slice(0, 3).join("; ")}` : ""}`); load(); }
     catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
   };
   return (
     <div className="card">
       <h2>Student lists by batch</h2>
-      <p className="muted small">Upload the student workbook (one sheet per year with S.No, Batch, Enrollment No, Name, Email — the mentor-details format). It replaces the previous list. Everyone can then pick batches on the portal's <b>Students</b> tab and download them.</p>
+      <p className="muted small">Upload the student workbook (one sheet per year with S.No, Batch, Enrollment No, Name, Email in the mentor details format). It replaces the previous list. Everyone can then pick batches on the portal's <b>Students</b> tab and download them.</p>
       <div className="row" style={{ gap: 10, flexWrap: "wrap", marginTop: 8 }}>
         <label className="btn sm primary" style={{ cursor: busy ? "wait" : "pointer" }}>{busy ? "Uploading…" : "Upload workbook (.xlsx)"}<input type="file" accept=".xlsx" style={{ display: "none" }} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} /></label>
         <span className="muted small">{info?.ok && info.total ? `${info.total} students · ${info.batches.length} batches · ${info.builtIn ? `built-in list as of ${info.updatedAt} (upload a workbook to replace it)` : `uploaded ${fmtDate(info.updatedAt)}`}` : info?.error ? info.error : "No list yet."}</span>
