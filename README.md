@@ -1,4 +1,4 @@
-# JUIT JUIT Timetable Portal
+# JUIT Timetable Portal
 
 One Excel upload → one permanent link for every faculty member → automatic change detection, alerts and email.
 Built for the Department of CSE, Jaypee University of Information Technology, Solan (`juitsolan.ac.in`).
@@ -31,7 +31,7 @@ Upload is **rejected** (nothing changes) when a required column is missing, a Fa
 
 1. **Database** — create a free project at [supabase.com](https://supabase.com). In *SQL editor*, paste and run `supabase/schema.sql`. Copy *Project URL* and the *service_role* key from *Settings → API*.
 2. **Email** — simplest: send from the office mailbox itself. In the Google account of `timetable2026@juitsolan.in`, turn on 2-step verification, then create an App Password (myaccount.google.com/apppasswords) and set it as `SMTP_PASS` with `SMTP_USER=timetable2026@juitsolan.in`. Test from Admin → Setup → *Send test*. (Alternative: Resend with the domain verified. Until either is done the site works fully; emails are logged as "skipped".)
-3. **Code** — push this folder to a GitHub repository (private is fine).
+3. **Code** — push this folder to a **private** GitHub repository. It contains student names, enrolment numbers and email addresses (`data/students-default.json`).
 4. **Vercel** — [vercel.com/new](https://vercel.com/new) → import the repo → framework is detected as Next.js. Before *Deploy*, add the environment variables below. Deploy.
 5. **Domain** — in Vercel → *Settings → Domains* add `timetable.juitsolan.ac.in`; give the CNAME it shows to IT. Set `NEXT_PUBLIC_SITE_URL` to that address and redeploy.
 6. **First publish** — open `/admin`, sign in, upload the semester Excel, review, publish. Share the single link with the department.
@@ -40,7 +40,7 @@ Upload is **rejected** (nothing changes) when a required column is missing, a Fa
 
 | Name | Value |
 | --- | --- |
-| `ADMIN_PASSWORD` | the one admin password |
+| `ADMIN_PASSWORD` | the one admin password; without it nobody can sign in |
 | `ADMIN_SECRET` | any long random string (signs the admin cookie) |
 | `CRON_SECRET` | any long random string; Vercel sends it with the scheduled 07:00 reminder run |
 | `SUPABASE_URL` | from Supabase |
@@ -111,8 +111,10 @@ reported as a clash.
 * **Light and dark mode** — follows the device setting; the Auto / Light / Dark control in the header
   overrides it per device, with no flash on load.
 * **Performance and hardening** — first paint carries the data (no loading spinner), the public API is
-  edge-cached for 60 s, security headers (HSTS, nosniff, frame and referrer policies), admin login is
-  rate-limited, downloads and admin pages are never cached, error / not-found / loading pages, skip link,
+  edge-cached for 60 s and answers "unchanged" in a few bytes, faculty/section/room/course pages are cached
+  until the next publish, security headers (content security policy, HSTS, nosniff, frame and referrer
+  policies), admin login is rate-limited, admin actions sent by another website are refused, downloads and
+  admin pages are never cached, error and not-found pages, skip link,
   focus rings, ARIA tabs, reduced-motion support, installable as a home-screen app.
 
 ## 2d. A second, separate copy for the current semester (`/2026`)
@@ -169,7 +171,18 @@ cp .env.example .env.local   # set ADMIN_PASSWORD; leave SUPABASE_* blank to use
 npm run dev                   # http://localhost:3000  and  /admin
 ```
 
-`npm run typecheck` checks the code. Engine test without a browser: `npx tsx scripts/test-engine.ts <v1.json> <v2.json>` (see `scripts/`).
+### Checks
+
+```bash
+npm run check                 # everything below, in order
+npm run typecheck             # types and unused code
+npm test                      # unit and API tests (tests/), a few seconds
+npm run build && npm run smoke   # starts the real site with a throw-away data file and publishes twice
+```
+
+None of them can reach the real database or send an email. GitHub runs the same checks on every push and
+every Monday (`.github/workflows/ci.yml`). Two Claude Code skills in `.claude/skills/` hold the routines:
+`/ship-check` before deploying and `/security-check` for an audit.
 
 ## 4. How publishing works
 
@@ -178,7 +191,8 @@ Excel ─► /api/admin/upload ─► parse + validate (lib/excel.ts)
                               ─► diff vs live version (lib/diff.ts) ─► stored as DRAFT
 Admin reviews ─► /api/admin/publish ─► draft becomes PUBLISHED, old one SUPERSEDED
                                      ─► changes = the Alerts list (per faculty)
-                                     ─► emails to affected faculty (lib/email.ts via Resend)
+                                     ─► emails to affected faculty (lib/email.ts)
+                                     ─► cached pages rebuilt (lib/refresh.ts)
 Portal /api/timetable always serves the PUBLISHED version; /api/ics/<id> serves its calendar.
 ```
 
@@ -189,14 +203,18 @@ Change types detected: added, removed, moved (same class in a new slot), reassig
 ```
 app/                 Next.js routes: / (portal), /admin, /api/* (incl. /api/cron/daily-reminder, /api/export, /api/prefs)
 vercel.json          cron schedule for the morning reminder (01:30 UTC = 07:00 IST)
-components/          Portal.tsx, Admin.tsx, shared.tsx (timetable grid, modals)
+components/          Portal.tsx + portal/ (one file per tab), Admin.tsx + admin/ (one file per screen),
+                     entityRoute.tsx + EntityPage.tsx (faculty/section/room/course pages), shared.tsx (grid, modals)
 lib/                 excel.ts (parse+validate), grid.ts (grid-format detection + conversion), diff.ts,
                      format.ts (emails, ICS), reminders.ts + runReminders.ts (daily reminder), exportGrid.ts
-                     (Excel downloads), publish.ts, store.ts (Supabase or local JSON), email.ts (Resend), auth.ts
+                     (Excel downloads), publish.ts, store.ts (Supabase or local JSON), email.ts (SMTP or Resend), auth.ts
+                     live.ts (the published timetable, kept in memory), slotIndex.ts (classes by faculty/room/
+                     section/course), refresh.ts (rebuild cached pages), http.ts (errors, downloads, uploads)
 supabase/schema.sql  database tables
 sample/              Timetable_Sample_v1.xlsx and _v2_changes.xlsx (24 changes) for testing
 demo/                browser-only demo build of the same UI (not deployed)
-scripts/             make-sample.py, test-engine.ts
+tests/               unit and API tests
+scripts/             make-sample.py, seed.ts, smoke.mts (end-to-end check)
 ```
 
 ## 6. Suggested next steps (already designed for)
