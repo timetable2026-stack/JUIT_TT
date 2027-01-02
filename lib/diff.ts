@@ -1,4 +1,5 @@
 // Compare a new Dataset with the published one and produce plain-language changes.
+import { pushTo } from "./slotIndex";
 import type { Change, Dataset, Faculty, Slot } from "./types";
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -72,10 +73,7 @@ export function diffDatasets(oldData: Dataset | null, newData: Dataset): Change[
 
   // Pair removed/added with the same class identity → "moved".
   const addedByIdentity = new Map<string, Slot[]>();
-  for (const a of added) {
-    const id = classIdentity(a);
-    addedByIdentity.set(id, [...(addedByIdentity.get(id) ?? []), a]);
-  }
+  for (const a of added) pushTo(addedByIdentity, classIdentity(a), a);
   const consumedAdded = new Set<Slot>();
   for (const r of removed) {
     const cands = addedByIdentity.get(classIdentity(r))?.filter((a) => !consumedAdded.has(a));
@@ -103,7 +101,7 @@ export function diffDatasets(oldData: Dataset | null, newData: Dataset): Change[
 
 export function changesByFaculty(changes: Change[]): Map<string, Change[]> {
   const m = new Map<string, Change[]>();
-  for (const c of changes) for (const id of c.affectedFacultyIds) m.set(id, [...(m.get(id) ?? []), c]);
+  for (const c of changes) for (const id of c.affectedFacultyIds) pushTo(m, id, c);
   return m;
 }
 

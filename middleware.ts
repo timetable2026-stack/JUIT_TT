@@ -9,6 +9,7 @@ export function middleware(req: NextRequest) {
     if (!s.portal || !pathname.startsWith(`${s.portal}/api/`)) continue;
     const url = req.nextUrl.clone();
     url.pathname = pathname.slice(s.portal.length);
+    url.searchParams.set("space", s.id); // keeps each space's responses apart in the CDN cache
     const headers = new Headers(req.headers);
     headers.set(SPACE_HEADER, s.id);
     return NextResponse.rewrite(url, { request: { headers } });

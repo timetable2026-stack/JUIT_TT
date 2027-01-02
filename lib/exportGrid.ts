@@ -5,8 +5,11 @@
 // The same block serves one faculty member, one section (batch) or one room,
 // and "all" stacks every block of that kind into a single sheet.
 
+import { pushTo, slotBatches, slotIndex, slotsOf } from "./slotIndex";
 import { DAYS, type Dataset, type Faculty, type Slot } from "./types";
-import type { Cell, Row, Workbook } from "./xlsxWriter";
+
+export { slotBatches };
+import { colName, type Cell, type Row, type Workbook } from "./xlsxWriter";
 
 export type ExportKind = "faculty" | "section" | "room";
 export interface ExportSpec { kind: ExportKind; id: string } // id = code, batch, room, or "all"
@@ -50,14 +53,6 @@ export function ampm(hhmm: string): string {
   return `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
 }
 
-/** Every individual batch a slot applies to: "26BT10,26BT11" → both; "Other[25A11,25A12]" → the listed ones. */
-export function slotBatches(batch?: string): string[] {
-  if (!batch) return [];
-  const bucket = batch.match(/^([^[]+)\[(.*)\]$/);
-  const inner = bucket ? bucket[2] : batch;
-  return inner.split(/[,;]/).map((s) => s.trim()).filter(Boolean);
-}
-
 /** Short batch label for a cell: bucket name for pools, the list otherwise. */
 export function batchCellLabel(batch?: string): string {
   if (!batch) return "";
@@ -81,9 +76,7 @@ export function allRooms(data: Dataset): string[] {
 }
 
 export function selectSlots(data: Dataset, spec: ExportSpec): Slot[] {
-  if (spec.kind === "faculty") return data.slots.filter((s) => s.facultyIds.includes(spec.id));
-  if (spec.kind === "room") return data.slots.filter((s) => s.room === spec.id);
-  return data.slots.filter((s) => slotBatches(s.batch).includes(spec.id));
+  return slotsOf(data, spec.kind, spec.id);
 }
 
 function cellText(s: Slot, kind: ExportKind): string {
@@ -126,7 +119,7 @@ export function buildBlock(data: Dataset, spec: ExportSpec): Row[] {
   const slots = selectSlots(data, spec);
   const width = periods.length + 2; // day column + one column per period + end-of-day column
   const at = new Map<string, Slot[]>();
-  for (const s of slots) { const k = `${s.day}|${s.period}`; at.set(k, [...(at.get(k) ?? []), s]); }
+  for (const s of slots) { const k = `${s.day}|${s.period}`; pushTo(at, k, s); }
 
   const rows: Row[] = [];
   rows.push({ h: 26, cells: headerCells(data, spec, slots.length, width) });
@@ -154,7 +147,7 @@ export function exportTitle(data: Dataset, spec: ExportSpec): string {
 export function buildExport(data: Dataset, spec: ExportSpec, versionId: number): { workbook: Workbook; fileName: string } {
   const width = data.periods.length + 2;
   const ids = spec.id !== "all" ? [spec.id]
-    : spec.kind === "faculty" ? data.faculty.map((f) => f.id).filter((id) => data.slots.some((s) => s.facultyIds.includes(id))).sort()
+    : spec.kind === "faculty" ? data.faculty.map((f) => f.id).filter((id) => slotIndex(data).faculty.has(id)).sort()
     : spec.kind === "section" ? allSections(data).map((s) => s.id)
     : allRooms(data);
   const rows: Row[] = [];
@@ -166,7 +159,7 @@ export function buildExport(data: Dataset, spec: ExportSpec, versionId: number):
   });
   const sheetName = spec.kind === "faculty" ? "Faculty Timetable" : spec.kind === "section" ? "Section Timetable" : "Room Timetable";
   const safe = exportTitle(data, spec).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
-  const lastCol = String.fromCharCode(64 + width);
+  const lastCol = colName(width - 1);
   return {
     workbook: { styles: STYLES, sheets: [{ name: sheetName, cols: [11, ...Array(width - 1).fill(17)], rows, freeze: "B2", merges: [`A1:${lastCol}1`] }] },
     fileName: `${spec.kind === "faculty" ? "Faculty" : spec.kind === "section" ? "Section" : "Room"}_Timetable_${safe}_v${versionId}.xlsx`,

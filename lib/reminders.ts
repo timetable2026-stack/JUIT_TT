@@ -3,7 +3,7 @@
 // run is skipped on a day the office has marked as a holiday.
 
 import type { EmailContent } from "./format";
-import { icsLink, personalLink, slotsForFaculty } from "./format";
+import { esc, icsLink, personalLink, slotsForFaculty } from "./format";
 import type { Announcement, Dataset, Day, Faculty, Slot } from "./types";
 
 export const IST = "Asia/Kolkata";
@@ -15,8 +15,6 @@ export function istNow(at: Date = new Date()): { date: string; day: Day | "Sun";
   const label = new Intl.DateTimeFormat("en-IN", { timeZone: IST, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(at);
   return { date: parts, day: weekday, label };
 }
-
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 
 /** Classes a faculty member teaches on one weekday, in period order. */
 export function slotsOnDay(data: Dataset, facultyId: string, day: string): Slot[] {

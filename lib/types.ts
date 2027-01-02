@@ -83,7 +83,7 @@ export interface Change {
 
 export type VersionStatus = "draft" | "published" | "superseded";
 
-/** A version without its slot data: enough for lists, history and the admin overview. */
+/** A version without its timetable or change list: enough for history tables. */
 export interface VersionSummary {
   id: number;
   status: VersionStatus;
@@ -91,11 +91,11 @@ export interface VersionSummary {
   publishedAt?: string;
   note?: string;
   fileName?: string;
-  changes: Change[];
   summary: { slots: number; faculty: number; changes: number; affectedFaculty: number };
-  faculty: Faculty[];
-  semesters: string[];
 }
+
+/** One entry of the public Alerts history. */
+export type RecentPublish = Pick<Version, "id" | "publishedAt" | "note" | "changes">;
 
 export interface Version {
   id: number;
@@ -202,7 +202,7 @@ export interface PublicPayload {
   announcements: Announcement[];
   acks: Ack[];
   prefs: Prefs[];
-  settings: Settings;
+  settings: Pick<Settings, "reminderEnabled" | "reminderHour">;
   site: { department: string; institute: string; url: string };
 }
 

@@ -1,17 +1,18 @@
 // Persistence. Supabase (Postgres) in production; a JSON file in ./data for local
 // development when SUPABASE_URL is not set. Both expose the same interface.
 import { DEFAULT_SPACE, type Space } from "./space";
-import { DEFAULT_SETTINGS, type Ack, type Announcement, type EmailLogEntry, type MailRequest, type Prefs, type Student, type Settings, type Version, type VersionSummary } from "./types";
+import { DEFAULT_SETTINGS, type Ack, type Announcement, type EmailLogEntry, type MailRequest, type Prefs, type RecentPublish, type Student, type Settings, type Version, type VersionSummary } from "./types";
 
 export interface Store {
-  listVersions(): Promise<Version[]>; // newest first, full rows (heavy: avoid on hot paths)
   listVersionSummaries(limit?: number): Promise<VersionSummary[]>; // newest first, no slot data
+  listRecentPublishes(limit: number): Promise<RecentPublish[]>; // newest first, drafts left out
   getVersion(id: number): Promise<Version | null>;
-  getPublished(): Promise<Version | null>;
+  getPublishedId(): Promise<number | null>; // tiny query; lib/live.ts uses it to avoid re-reading the timetable
+  getPublished(): Promise<Version | null>; // straight from the database; use getLive() for anything that only reads
   createVersion(v: Omit<Version, "id">): Promise<Version>;
   updateVersion(id: number, patch: Partial<Version>): Promise<void>;
   listAcks(versionIds?: number[]): Promise<Ack[]>;
-  addAck(a: Ack): Promise<void>;
+  addAcks(acks: Ack[]): Promise<void>; // the first time someone saw a version is kept
   listAnnouncements(): Promise<Announcement[]>;
   createAnnouncement(a: Omit<Announcement, "id">): Promise<Announcement>;
   listEmailLog(limit?: number): Promise<EmailLogEntry[]>;
@@ -21,14 +22,19 @@ export interface Store {
   getSettings(): Promise<Settings>;
   saveSettings(patch: Partial<Settings>): Promise<Settings>;
   listRequests(limit?: number): Promise<MailRequest[]>; // newest first
+  countPendingRequests(): Promise<number>;
   addRequests(rows: Omit<MailRequest, "id">[]): Promise<number>; // inserts, skipping message ids already stored; returns how many were new
-  updateRequest(id: number, patch: Partial<Pick<MailRequest, "status" | "doneAt" | "doneNote" | "doneVersionId" | "facultyId">>): Promise<void>;
+  updateRequest(id: number, patch: RequestPatch): Promise<void>;
   /** Student batch lists: one table shared by every copy of the site. */
   listStudents(): Promise<{ rows: Student[]; updatedAt: string | null }>;
   replaceStudents(rows: Student[]): Promise<number>;
 }
 
+/** null clears a field, undefined leaves it as it is. */
+export interface RequestPatch { status?: MailRequest["status"]; doneAt?: string | null; doneNote?: string | null; doneVersionId?: number | null; facultyId?: string | null }
+
 // ---------------- Supabase ----------------
+const PAGE = 1000; // Supabase returns at most this many rows per query
 function supabaseStore(url: string, key: string, suffix = ""): Store {
   const t = (name: string) => name + suffix;
   // Lazy import keeps the browser bundle free of supabase-js.
@@ -43,11 +49,15 @@ function supabaseStore(url: string, key: string, suffix = ""): Store {
   const must = (r: { data: any; error: any }): any => { if (r.error) throw new Error(r.error.message ?? String(r.error)); return r.data; };
   const rowToVersion = (r: any): Version => ({ id: r.id, status: r.status, createdAt: r.created_at, publishedAt: r.published_at ?? undefined, note: r.note ?? undefined, fileName: r.file_name ?? undefined, data: r.data, changes: r.changes ?? [], issues: r.issues ?? [], summary: r.summary });
   return {
-    async listVersions() { return must(await (await sb()).from(t("versions")).select("*").order("id", { ascending: false })).map(rowToVersion); },
     async listVersionSummaries(limit = 50) {
-      const rows = must(await (await sb()).from(t("versions")).select("id,status,created_at,published_at,note,file_name,changes,summary,faculty:data->faculty,semesters:data->semesters").order("id", { ascending: false }).limit(limit));
-      return rows.map((r: any): VersionSummary => ({ id: r.id, status: r.status, createdAt: r.created_at, publishedAt: r.published_at ?? undefined, note: r.note ?? undefined, fileName: r.file_name ?? undefined, changes: r.changes ?? [], summary: r.summary, faculty: r.faculty ?? [], semesters: (r.semesters ?? []).map((x: any) => x.name) }));
+      const rows = must(await (await sb()).from(t("versions")).select("id,status,created_at,published_at,note,file_name,summary").order("id", { ascending: false }).limit(limit));
+      return rows.map((r: any): VersionSummary => ({ id: r.id, status: r.status, createdAt: r.created_at, publishedAt: r.published_at ?? undefined, note: r.note ?? undefined, fileName: r.file_name ?? undefined, summary: r.summary }));
     },
+    async listRecentPublishes(limit) {
+      const rows = must(await (await sb()).from(t("versions")).select("id,published_at,note,changes").neq("status", "draft").order("id", { ascending: false }).limit(limit));
+      return rows.map((r: any): RecentPublish => ({ id: r.id, publishedAt: r.published_at ?? undefined, note: r.note ?? undefined, changes: r.changes ?? [] }));
+    },
+    async getPublishedId() { const rows = must(await (await sb()).from(t("versions")).select("id").eq("status", "published").order("id", { ascending: false }).limit(1)); return rows[0]?.id ?? null; },
     async getVersion(id) { const rows = must(await (await sb()).from(t("versions")).select("*").eq("id", id).limit(1)); return rows[0] ? rowToVersion(rows[0]) : null; },
     async getPublished() { const rows = must(await (await sb()).from(t("versions")).select("*").eq("status", "published").order("id", { ascending: false }).limit(1)); return rows[0] ? rowToVersion(rows[0]) : null; },
     async createVersion(v) {
@@ -64,11 +74,16 @@ function supabaseStore(url: string, key: string, suffix = ""): Store {
       must(await (await sb()).from(t("versions")).update(row).eq("id", id));
     },
     async listAcks(versionIds) {
-      let q = (await sb()).from(t("acks")).select("*");
-      if (versionIds?.length) q = q.in("version_id", versionIds);
-      return must(await q).map((r: any) => ({ versionId: r.version_id, facultyId: r.faculty_id, seenAt: r.seen_at }));
+      const out: Ack[] = [];
+      for (let from = 0; ; from += PAGE) {
+        let q = (await sb()).from(t("acks")).select("*");
+        if (versionIds?.length) q = q.in("version_id", versionIds);
+        const rows = must(await q.order("version_id", { ascending: false }).order("faculty_id").range(from, from + PAGE - 1));
+        for (const r of rows) out.push({ versionId: r.version_id, facultyId: r.faculty_id, seenAt: r.seen_at });
+        if (rows.length < PAGE) return out;
+      }
     },
-    async addAck(a) { must(await (await sb()).from(t("acks")).upsert({ version_id: a.versionId, faculty_id: a.facultyId, seen_at: a.seenAt }, { onConflict: "version_id,faculty_id" })); },
+    async addAcks(acks) { if (acks.length) must(await (await sb()).from(t("acks")).upsert(acks.map((a) => ({ version_id: a.versionId, faculty_id: a.facultyId, seen_at: a.seenAt })), { onConflict: "version_id,faculty_id", ignoreDuplicates: true })); },
     async listAnnouncements() { return must(await (await sb()).from(t("announcements")).select("*").order("id", { ascending: false })).map((r: any) => ({ id: r.id, createdAt: r.created_at, title: r.title, body: r.body, audience: r.audience, emailed: r.emailed, expiresAt: r.expires_at ?? undefined })); },
     async createAnnouncement(a) {
       const rows = must(await (await sb()).from(t("announcements")).insert({ created_at: a.createdAt, title: a.title, body: a.body, audience: a.audience, emailed: a.emailed, expires_at: a.expiresAt ?? null }).select("*"));
@@ -101,6 +116,11 @@ function supabaseStore(url: string, key: string, suffix = ""): Store {
     },
     async listRequests(limit = 500) {
       return must(await (await sb()).from(t("requests")).select("*").order("received_at", { ascending: false }).limit(limit)).map(rowToRequest);
+    },
+    async countPendingRequests() {
+      const r = await (await sb()).from(t("requests")).select("id", { count: "exact", head: true }).eq("status", "pending").eq("direction", "in");
+      must(r);
+      return r.count ?? 0;
     },
     async addRequests(rows) {
       if (!rows.length) return 0;
@@ -152,16 +172,17 @@ function fileStore(path: string): Store {
   };
   const nextId = (xs: { id: number }[]) => xs.reduce((m, x) => Math.max(m, x.id), 0) + 1;
   return {
-    async listVersions() { return (await load()).versions.slice().sort((a, b) => b.id - a.id); },
     async listVersionSummaries(limit = 50) {
-      return (await load()).versions.slice().sort((a, b) => b.id - a.id).slice(0, limit).map((v): VersionSummary => ({ id: v.id, status: v.status, createdAt: v.createdAt, publishedAt: v.publishedAt, note: v.note, fileName: v.fileName, changes: v.changes, summary: v.summary, faculty: v.data.faculty, semesters: v.data.semesters.map((s) => s.name) }));
+      return (await load()).versions.slice().sort((a, b) => b.id - a.id).slice(0, limit).map((v): VersionSummary => ({ id: v.id, status: v.status, createdAt: v.createdAt, publishedAt: v.publishedAt, note: v.note, fileName: v.fileName, summary: v.summary }));
     },
+    async listRecentPublishes(limit) { return (await load()).versions.filter((v) => v.status !== "draft").sort((a, b) => b.id - a.id).slice(0, limit).map((v): RecentPublish => ({ id: v.id, publishedAt: v.publishedAt, note: v.note, changes: v.changes })); },
+    async getPublishedId() { return (await this.getPublished())?.id ?? null; },
     async getVersion(id) { return (await load()).versions.find((v) => v.id === id) ?? null; },
     async getPublished() { return (await load()).versions.filter((v) => v.status === "published").sort((a, b) => b.id - a.id)[0] ?? null; },
     async createVersion(v) { const db = await load(); const row = { id: nextId(db.versions), ...v }; db.versions.push(row); await save(db); return row; },
     async updateVersion(id, patch) { const db = await load(); const i = db.versions.findIndex((v) => v.id === id); if (i >= 0) db.versions[i] = { ...db.versions[i], ...patch }; await save(db); },
     async listAcks(versionIds) { const db = await load(); return versionIds?.length ? db.acks.filter((a) => versionIds.includes(a.versionId)) : db.acks; },
-    async addAck(a) { const db = await load(); db.acks = db.acks.filter((x) => !(x.versionId === a.versionId && x.facultyId === a.facultyId)); db.acks.push(a); await save(db); },
+    async addAcks(acks) { const db = await load(); const key = (a: Ack) => `${a.versionId}|${a.facultyId}`; const have = new Set(db.acks.map(key)); db.acks.push(...acks.filter((a) => !have.has(key(a)))); await save(db); },
     async listAnnouncements() { return (await load()).announcements.slice().sort((a, b) => b.id - a.id); },
     async createAnnouncement(a) { const db = await load(); const row = { id: nextId(db.announcements), ...a }; db.announcements.push(row); await save(db); return row; },
     async listEmailLog(limit = 500) { return (await load()).emailLog.slice().sort((a, b) => b.id - a.id).slice(0, limit); },
@@ -178,6 +199,7 @@ function fileStore(path: string): Store {
     async getSettings() { return { ...DEFAULT_SETTINGS, ...((await load()).settings ?? {}) }; },
     async saveSettings(patch) { const db = await load(); db.settings = { ...DEFAULT_SETTINGS, ...(db.settings ?? {}), ...patch }; await save(db); return db.settings as Settings; },
     async listRequests(limit = 500) { return ((await load()).requests ?? []).slice().sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)).slice(0, limit); },
+    async countPendingRequests() { return ((await load()).requests ?? []).filter((r) => r.status === "pending" && r.direction === "in").length; },
     async addRequests(rows) {
       const db = await load(); db.requests = db.requests ?? [];
       const have = new Set(db.requests.map((r) => r.messageId)); let id = nextId(db.requests); let n = 0;
@@ -186,7 +208,7 @@ function fileStore(path: string): Store {
     },
     async listStudents() { const db = await load(); return { rows: db.students?.rows ?? [], updatedAt: db.students?.updatedAt ?? null }; },
     async replaceStudents(rows) { const db = await load(); db.students = { rows, updatedAt: new Date().toISOString() }; await save(db); return rows.length; },
-    async updateRequest(id, patch) { const db = await load(); const i = (db.requests ?? []).findIndex((r) => r.id === id); if (i >= 0) db.requests![i] = { ...db.requests![i], ...patch }; await save(db); },
+    async updateRequest(id, patch) { const db = await load(); const i = (db.requests ?? []).findIndex((r) => r.id === id); if (i >= 0) { const set = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v ?? undefined])); db.requests![i] = { ...db.requests![i], ...set }; } await save(db); },
   };
 }
 

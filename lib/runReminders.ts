@@ -2,6 +2,7 @@
 import { sendBatch, type Recipient } from "./email";
 import type { EmailContent } from "./format";
 import { dailyReminderEmail, istNow, slotsOnDay, withinTerm } from "./reminders";
+import { getLive } from "./live";
 import { siteConfig } from "./site";
 import { DEFAULT_SPACE, siteUrlFor, type Space } from "./space";
 import { getStore } from "./store";
@@ -25,7 +26,7 @@ export async function planDailyReminders(at: Date = new Date(), space: Space = D
   const base: ReminderPlan = { date, day, label, skip: null, recipients: [], noClasses: 0, optedOut: 0, noEmail: 0 };
 
   const [live, settings, prefs, announcements] = await Promise.all([
-    store.getPublished(), store.getSettings(), store.listPrefs(), store.listAnnouncements(),
+    getLive(space), store.getSettings(), store.listPrefs(), store.listAnnouncements(),
   ]);
   if (!live) return { ...base, skip: "No timetable is published yet." };
   if (!settings.reminderEnabled) return { ...base, skip: "Daily reminders are switched off in Settings." };
@@ -47,7 +48,6 @@ export async function planDailyReminders(at: Date = new Date(), space: Space = D
     const pref = prefBy.get(f.id);
     if (pref && !pref.dailyReminder) { out.optedOut++; continue; }
     const classes = slotsOnDay(live.data, f.id, day);
-    if (classes.length === 0 && settings.remindOnlyWithClasses) { out.noClasses++; continue; }
     if (classes.length === 0) { out.noClasses++; continue; }
     if (!f.email) { out.noEmail++; continue; }
     const mine = fresh.filter((c) => c.affectedFacultyIds.includes(f.id) && (c.after?.day === day || c.before?.day === day)).map((c) => c.text);

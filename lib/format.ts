@@ -1,4 +1,5 @@
 // Email bodies, personal links and the calendar (ICS) feed. Framework-free.
+import { pushTo, slotsOf } from "./slotIndex";
 import { DAYS, type Change, type Dataset, type Faculty, type Slot } from "./types";
 
 export function personalLink(siteUrl: string, facultyId: string) {
@@ -9,10 +10,10 @@ export function icsLink(siteUrl: string, facultyId: string) {
 }
 
 export function slotsForFaculty(data: Dataset, facultyId: string): Slot[] {
-  return data.slots.filter((s) => s.facultyIds.includes(facultyId)).sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.period - b.period);
+  return slotsOf(data, "faculty", facultyId).sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.period - b.period);
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 const salute = (f: Faculty) => (f.name && f.name !== f.id ? f.name : "Colleague");
 const niceDate = (iso: string) => { const d = new Date(iso + "T00:00:00Z"); return isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }); };
 const shortBatch = (b?: string) => { if (!b) return ""; const m = b.match(/^([^[]+)\[/); if (m) return m[1].trim(); const parts = b.split(",").map((x) => x.trim()).filter(Boolean); return parts.length > 3 ? `${parts[0]} +${parts.length - 1}` : parts.join(", "); };
@@ -125,7 +126,7 @@ export function allChangesEmail(opts: { data: Dataset; changes: Change[]; recipi
   const fac = new Map(data.faculty.map((f) => [f.id, f]));
   const who = (id: string) => { const f = fac.get(id); return f && f.name !== f.id ? `${f.name} (${id})` : id; };
   const byFaculty = new Map<string, Change[]>();
-  for (const c of changes) for (const id of c.affectedFacultyIds) byFaculty.set(id, [...(byFaculty.get(id) ?? []), c]);
+  for (const c of changes) for (const id of c.affectedFacultyIds) pushTo(byFaculty, id, c);
   const groups = [...byFaculty].sort((a, b) => who(a[0]).localeCompare(who(b[0])));
   const portal = opts.siteUrl.replace(/\/$/, "") + "/";
   const n = changes.length;

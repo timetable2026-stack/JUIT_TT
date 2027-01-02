@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { JsonLd } from "@/components/JsonLd";
 import { THEME_BOOT_SCRIPT } from "@/components/ThemeToggle";
 import { siteConfig } from "@/lib/site";
 import "./globals.css";
@@ -51,7 +52,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en-IN" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+        <JsonLd data={jsonLd} />
       </head>
       <body>
         <a href="#main" className="skip-link">Skip to content</a>

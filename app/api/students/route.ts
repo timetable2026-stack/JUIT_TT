@@ -1,8 +1,8 @@
 // Public: student lists by batch. GET /api/students → batches with counts;
 // GET /api/students?batches=26BT01,26BT02 → Excel workbook of those batches.
 import { buildStudentsWorkbook, currentStudents, listBatches } from "@/lib/students";
+import { workbookResponse } from "@/lib/http";
 import { getStore } from "@/lib/store";
-import { writeXlsx } from "@/lib/xlsxWriter";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,8 +15,6 @@ export async function GET(req: Request) {
   const known = new Set(listBatches(data.rows).map((b) => b.batch));
   const batches = [...new Set(param.split(",").map((s) => s.trim()).filter((b) => known.has(b)))];
   if (!batches.length) return new Response("No known batch selected", { status: 400 });
-  const JSZip = (await import("jszip")).default;
   const ex = buildStudentsWorkbook(data.rows, batches);
-  const bytes = await writeXlsx(ex.workbook, JSZip);
-  return new Response(new Uint8Array(bytes), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${ex.fileName}"`, "Cache-Control": "no-store" } });
+  return workbookResponse(ex.workbook, ex.fileName);
 }

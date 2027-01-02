@@ -186,12 +186,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const payload: PublicPayload = { version: live ? { id: live.id, publishedAt: live.publishedAt!, note: live.note } : null, data: live?.data ?? null, changes: [], recentPublishes: recent.map((v) => ({ id: v.id, publishedAt: v.publishedAt!, note: v.note, changes: v.changes })), announcements: db.announcements.filter((a) => !a.expiresAt || Date.parse(a.expiresAt) > Date.now()).sort((a, b) => b.id - a.id), acks: db.acks, prefs: db.prefs, settings: settingsOf(db), site: SITE };
       return json(payload);
     }
-    if (path === "/api/ack") { db.acks = db.acks.filter((a) => !(a.versionId === body.versionId && a.facultyId === body.facultyId)); db.acks.push({ versionId: body.versionId, facultyId: body.facultyId, seenAt: new Date().toISOString() }); save(db); return json({ ok: true }); }
+    if (path === "/api/ack") { const seenAt = new Date().toISOString(); for (const versionId of body.versionIds ?? [body.versionId]) if (!db.acks.some((a) => a.versionId === versionId && a.facultyId === body.facultyId)) db.acks.push({ versionId, facultyId: body.facultyId, seenAt }); save(db); return json({ ok: true, seenAt }); }
     if (path === "/api/prefs") {
       const i = db.prefs.findIndex((p) => p.facultyId === body.facultyId);
       const base: Prefs = i >= 0 ? db.prefs[i] : { facultyId: body.facultyId, dailyReminder: true, changeEmails: true, updatedAt: "" };
       const next = { ...base, ...(typeof body.dailyReminder === "boolean" ? { dailyReminder: body.dailyReminder } : {}), ...(typeof body.changeEmails === "boolean" ? { changeEmails: body.changeEmails } : {}), updatedAt: new Date().toISOString() };
-      if (i >= 0) db.prefs[i] = next; else db.prefs.push(next); save(db); return json({ ok: true, prefs: db.prefs });
+      if (i >= 0) db.prefs[i] = next; else db.prefs.push(next); save(db); return json({ ok: true });
     }
     if (path === "/api/stats") { const live = livePublished(db); const panel = panelByDept(u.searchParams.get("dept") ?? ""); if (!live || !panel) return json({ error: "Nothing published yet" }, 404); return json(computeStats(deptDataset(live.data, panel), live.id, live.publishedAt)); }
     if (path === "/api/students") {
@@ -237,6 +237,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     }
     if (path === "/api/admin/requests") {
       db.requests ??= SAMPLE_MAIL();
+      if (u.searchParams.get("count")) return json({ pending: db.requests.filter((r) => r.status === "pending" && r.direction === "in").length });
       if (body.action === "status") { const r = db.requests.find((x) => x.id === body.id); if (r) { r.status = body.status; r.doneAt = body.status === "pending" ? undefined : new Date().toISOString(); r.doneNote = body.note || undefined; r.doneVersionId = livePublished(db)?.id; } save(db); return json({ ok: true }); }
       if (body.action === "assign") { const r = db.requests.find((x) => x.id === body.id); if (r) r.facultyId = body.facultyId || undefined; save(db); return json({ ok: true }); }
       if (body.action === "sync") return json({ ok: true, added: 0, scanned: 0, at: new Date().toISOString() });

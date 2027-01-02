@@ -3,6 +3,7 @@
 // once the timetable reflects it; sent mail is kept so replies show in the thread.
 // Uses the SMTP credentials unless IMAP_* are set. Nothing is deleted or moved in the mailbox.
 import { DEFAULT_SPACE, type Space } from "./space";
+import { getLive } from "./live";
 import { getStore } from "./store";
 import { DAYS, type Dataset, type Faculty, type MailRequest } from "./types";
 
@@ -75,7 +76,7 @@ export async function syncMailbox(space: Space = DEFAULT_SPACE): Promise<SyncRes
   const simpleParser = mp.simpleParser ?? mp.default?.simpleParser;
   const ImapFlow = imap.ImapFlow ?? imap.default?.ImapFlow;
   const client: any = new ImapFlow({ host: cfg.host, port: cfg.port, secure: true, auth: { user: cfg.user!, pass: cfg.pass! }, logger: false });
-  const live = (await store.getPublished())?.data ?? null;
+  const live = (await getLive(space))?.data ?? null;
   const faculty = live?.faculty ?? [];
   const self = cfg.user!.toLowerCase();
   const rows: Omit<MailRequest, "id">[] = [];

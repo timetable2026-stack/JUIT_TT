@@ -2,10 +2,9 @@
 // so that "JUIT 26BT01 timetable" or "<faculty name> JUIT timetable" finds a real page.
 // All of them read the live published timetable of the original site.
 import { allRooms, allSections, ampm, selectSlots, slotBatches, type ExportKind } from "./exportGrid";
-import { getStore } from "./store";
+import { getLive } from "./live";
+import { slotIndex, slotsOf } from "./slotIndex";
 import { DAYS, type Dataset, type Slot } from "./types";
-
-export const SEO_REVALIDATE = 300;
 
 export interface Entity { kind: ExportKind | "course"; id: string; title: string; sub: string; path: string }
 
@@ -21,16 +20,17 @@ export function facultyName(data: Dataset, id: string): string {
   return f && f.name && f.name !== f.id ? f.name : id;
 }
 
-export function courseSlots(data: Dataset, code: string): Slot[] { return data.slots.filter((s) => s.subjectCode === code); }
+export function courseSlots(data: Dataset, code: string): Slot[] { return slotsOf(data, "course", code); }
 export function courseName(data: Dataset, code: string): string { for (const s of courseSlots(data, code)) { const t = subjectTitle(s.subjectCode, s.subjectName); if (t) return t; } return ""; }
 
 export function listEntities(data: Dataset): Entity[] {
   const out: Entity[] = [];
-  for (const f of data.faculty) if (data.slots.some((s) => s.facultyIds.includes(f.id))) out.push({ kind: "faculty", id: f.id, title: facultyName(data, f.id), sub: [f.id !== facultyName(data, f.id) ? f.id : "", f.department].filter(Boolean).join(" · "), path: seoPath("faculty", f.id) });
+  const ix = slotIndex(data);
+  for (const f of data.faculty) if (ix.faculty.has(f.id)) out.push({ kind: "faculty", id: f.id, title: facultyName(data, f.id), sub: [f.id !== facultyName(data, f.id) ? f.id : "", f.department].filter(Boolean).join(" · "), path: seoPath("faculty", f.id) });
   for (const s of allSections(data)) out.push({ kind: "section", id: s.id, title: `Section ${s.id}`, sub: `${s.group} · ${s.load} periods/week`, path: seoPath("section", s.id) });
-  for (const r of allRooms(data)) out.push({ kind: "room", id: r, title: `Room ${r}`, sub: `${data.slots.filter((s) => s.room === r).length} periods/week`, path: seoPath("room", r) });
-  const codes = [...new Set(data.slots.map((s) => s.subjectCode))].sort();
-  for (const c of codes) { const name = courseName(data, c); out.push({ kind: "course", id: c, title: name ? `${c} — ${name}` : c, sub: `${[...new Set(courseSlots(data, c).map((s) => s.semester))].join(", ")} · ${new Set(courseSlots(data, c).flatMap((s) => s.facultyIds)).size} faculty`, path: seoPath("course", c) }); }
+  for (const r of allRooms(data)) out.push({ kind: "room", id: r, title: `Room ${r}`, sub: `${ix.room.get(r)?.length ?? 0} periods/week`, path: seoPath("room", r) });
+  const codes = [...ix.course.keys()].sort();
+  for (const c of codes) { const name = courseName(data, c); const cs = ix.course.get(c)!; out.push({ kind: "course", id: c, title: name ? `${c} — ${name}` : c, sub: `${[...new Set(cs.map((s) => s.semester))].join(", ")} · ${new Set(cs.flatMap((s) => s.facultyIds)).size} faculty`, path: seoPath("course", c) }); }
   return out;
 }
 
@@ -39,17 +39,14 @@ export function entitySlots(data: Dataset, kind: Entity["kind"], id: string): Sl
 }
 
 export function entityExists(data: Dataset, kind: Entity["kind"], id: string): boolean {
-  if (kind === "faculty") return data.faculty.some((f) => f.id === id) && data.slots.some((s) => s.facultyIds.includes(id));
-  if (kind === "section") return allSections(data).some((s) => s.id === id);
-  if (kind === "room") return allRooms(data).includes(id);
-  return data.slots.some((s) => s.subjectCode === id);
+  if (kind === "room" && id === "TBA") return false;
+  if (kind === "faculty" && !data.faculty.some((f) => f.id === id)) return false;
+  return id !== "" && slotIndex(data)[kind].has(id);
 }
 
 /** Title, description and summary text for one entity page. */
 export function describeEntity(data: Dataset, kind: Entity["kind"], id: string, versionId: number) {
   const slots = entitySlots(data, kind, id);
-  const sem = data.semesters[0];
-  const term = sem ? `${sem.name.replace(/^Year \d$/, "")}${sem.academicYear ? sem.academicYear : ""}`.trim() : "";
   const periods = slots.length;
   const days = [...new Set(slots.map((s) => s.day))].length;
   if (kind === "faculty") {
@@ -82,7 +79,9 @@ export function describeEntity(data: Dataset, kind: Entity["kind"], id: string, 
 }
 
 export async function liveData() {
-  const live = await getStore().getPublished().catch(() => null);
+  // A database error is thrown, not hidden: the page cache then keeps serving the last good copy
+  // instead of remembering a "not found" page.
+  const live = await getLive();
   return live ? { data: live.data, versionId: live.id, publishedAt: live.publishedAt ?? live.createdAt } : null;
 }
 

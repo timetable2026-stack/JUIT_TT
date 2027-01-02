@@ -2,21 +2,21 @@
 // department's own day x period grid workbook, which is detected and converted
 // automatically so the TTC can upload the file it already maintains.
 import { requireAdmin } from "@/lib/auth";
+import { uploadedWorkbook, withErrors } from "@/lib/http";
 import { spaceOf } from "@/lib/space";
 import { changesByFaculty, diffDatasets, slimForStorage, summarize } from "@/lib/diff";
 import { parseSheets, workbookToCells, workbookToSheets, type RawRow } from "@/lib/excel";
 import { gridToSheets, guessTerm, looksLikeGrid, mergeFacultyDetails } from "@/lib/grid";
+import { getLive } from "@/lib/live";
 import { getStore } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 async function handlePOST(req: Request) {
   const denied = requireAdmin(req); if (denied) return denied;
-  const form = await req.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) return Response.json({ error: "Attach the Excel file as 'file'." }, { status: 400 });
-  if (file.size > 15 * 1024 * 1024) return Response.json({ error: "That file is larger than 15 MB. Save it as .xlsx and try again." }, { status: 400 });
+  const file = await uploadedWorkbook(req); if (file instanceof Response) return file;
 
   const XLSX = await import("xlsx");
   let wb: any;
@@ -27,7 +27,7 @@ async function handlePOST(req: Request) {
   }
 
   const store = getStore(spaceOf(req));
-  const live = await store.getPublished();
+  const live = await getLive(spaceOf(req));
 
   // Which layout is this? Row format has a sheet literally named "Timetable".
   const cells = workbookToCells(XLSX, wb);
@@ -76,18 +76,3 @@ async function handlePOST(req: Request) {
 }
 
 export const POST = (req: Request) => withErrors(() => handlePOST(req));
-
-/** Turn any unexpected failure into a readable message instead of a bare 500. */
-async function withErrors(fn: () => Promise<Response>): Promise<Response> {
-  try { return await fn(); }
-  catch (e: any) {
-    const msg = String(e?.message ?? e);
-    const hint = /EROFS|read-only|ENOENT|EACCES/i.test(msg)
-      ? " The server could not write its data file. Connect the database (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel → Settings → Environment Variables) and redeploy."
-      : /relation .* does not exist|schema cache/i.test(msg)
-      ? " The database tables are missing: run supabase/schema.sql in the Supabase SQL editor."
-      : "";
-    console.error(msg);
-    return Response.json({ error: `Something went wrong: ${msg}.${hint}` }, { status: 500 });
-  }
-}

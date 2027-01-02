@@ -5,6 +5,7 @@ import { changesByFaculty, diffDatasets, slimForStorage, summarize } from "./dif
 import { sendBatch, type Attachment, type Outgoing } from "./email";
 import { buildExport } from "./exportGrid";
 import { writeXlsx } from "./xlsxWriter";
+import { isEmail } from "./http";
 import { allChangesEmail, changeEmail, firstPublishEmail } from "./format";
 import { siteConfig } from "./site";
 import { DEFAULT_SPACE, siteUrlFor, type Space } from "./space";
@@ -16,12 +17,18 @@ export interface PublishResult {
   emails: { sent: number; failed: number; skipped: number; recipients: number; cc: number };
 }
 
+/** One person's timetable as an email attachment (the same file as "Download my week"). */
+export async function facultyWorkbook(data: Dataset, facultyId: string, versionId: number): Promise<Attachment> {
+  const ex = buildExport(data, { kind: "faculty", id: facultyId }, versionId);
+  return { filename: ex.fileName, content: await writeXlsx(ex.workbook, (await import("jszip")).default) };
+}
+
 export async function publishDataset(opts: { data: Dataset; note?: string; fileName?: string; issues: Version["issues"]; existingDraftId?: number; sendEmail: boolean; space?: Space; extraCc?: string[] }): Promise<PublishResult> {
   const space = opts.space ?? DEFAULT_SPACE;
   const store = getStore(space);
   const site = { ...siteConfig(), url: siteUrlFor(space) };
-  const live = await store.getPublished();
-  const prefs = new Map((await store.listPrefs()).map((p) => [p.facultyId, p]));
+  const [live, allPrefs] = await Promise.all([store.getPublished(), store.listPrefs()]);
+  const prefs = new Map(allPrefs.map((p) => [p.facultyId, p]));
   const wantsEmail = (id: string) => prefs.get(id)?.changeEmails !== false;
   const changes = slimForStorage(diffDatasets(live?.data ?? null, opts.data));
   const now = new Date().toISOString();
@@ -38,11 +45,7 @@ export async function publishDataset(opts: { data: Dataset; note?: string; fileN
   // ---- Emails, each with that person's timetable workbook attached (same file as "Download my week")
   const items: Outgoing[] = [];
   const facById = new Map(opts.data.faculty.map((f) => [f.id, f]));
-  const JSZip = (await import("jszip")).default;
-  const workbookFor = async (facultyId: string): Promise<Attachment[]> => {
-    const ex = buildExport(opts.data, { kind: "faculty", id: facultyId }, version.id);
-    return [{ filename: ex.fileName, content: await writeXlsx(ex.workbook, JSZip) }];
-  };
+  const workbookFor = async (facultyId: string): Promise<Attachment[]> => [await facultyWorkbook(opts.data, facultyId, version.id)];
   if (opts.sendEmail) {
     if (!live) {
       const semesterNames = opts.data.semesters.map((s) => s.name);
@@ -64,10 +67,9 @@ export async function publishDataset(opts: { data: Dataset; note?: string; fileN
     const settings = await store.getSettings();
     const ccTargets = new Map<string, { facultyId: string; email: string; name: string }>();
     for (const id of settings.ccFacultyIds ?? []) { const f = facById.get(id); if (f?.email) ccTargets.set(f.email.toLowerCase(), { facultyId: f.id, email: f.email, name: f.name && f.name !== f.id ? f.name : f.id }); }
-    for (const e of [...(settings.ccEmails ?? []), ...(opts.extraCc ?? [])]) { const email = String(e).trim(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !ccTargets.has(email.toLowerCase())) { const f = opts.data.faculty.find((x) => x.email?.toLowerCase() === email.toLowerCase()); ccTargets.set(email.toLowerCase(), { facultyId: f?.id ?? "CC", email, name: f && f.name !== f.id ? f.name : "" }); } }
+    for (const e of [...(settings.ccEmails ?? []), ...(opts.extraCc ?? [])]) { const email = String(e).trim(); if (isEmail(email) && !ccTargets.has(email.toLowerCase())) { const f = opts.data.faculty.find((x) => x.email?.toLowerCase() === email.toLowerCase()); ccTargets.set(email.toLowerCase(), { facultyId: f?.id ?? "CC", email, name: f && f.name !== f.id ? f.name : "" }); } }
     if (ccTargets.size && (!live || changes.length)) {
-      const all = buildExport(opts.data, { kind: "faculty", id: "all" }, version.id);
-      const attachments: Attachment[] = [{ filename: all.fileName, content: await writeXlsx(all.workbook, JSZip) }];
+      const attachments = await workbookFor("all");
       for (const to of ccTargets.values()) {
         items.push({ to, content: allChangesEmail({ data: opts.data, changes, recipientName: to.name, siteUrl: site.url, department: site.department, institute: site.institute, note: opts.note, versionId: version.id, firstPublish: !live }), attachments });
         ccCount++;

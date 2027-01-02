@@ -3,6 +3,8 @@ import Link from "next/link";
 import { ampm, DAYS, describeEntity, entitySlots, facultyName, seoPath, subjectTitle, type Entity } from "@/lib/seo";
 import { slotBatches } from "@/lib/exportGrid";
 import { siteConfig } from "@/lib/site";
+import { pushTo } from "@/lib/slotIndex";
+import { JsonLd } from "./JsonLd";
 import type { Dataset } from "@/lib/types";
 
 const KIND_LABEL: Record<Entity["kind"], string> = { faculty: "Faculty", section: "Sections", room: "Rooms", course: "Courses" };
@@ -13,7 +15,7 @@ export function EntityPage({ data, kind, id, versionId, publishedAt }: { data: D
   const d = describeEntity(data, kind, id, versionId);
   const slots = entitySlots(data, kind, id);
   const at = new Map<string, typeof slots>();
-  for (const s of slots) { const k = `${s.day}|${s.period}`; at.set(k, [...(at.get(k) ?? []), s]); }
+  for (const s of slots) { const k = `${s.day}|${s.period}`; pushTo(at, k, s); }
   const related = {
     faculty: [...new Set(slots.flatMap((s) => s.facultyIds))].filter((f) => !(kind === "faculty" && f === id)),
     sections: [...new Set(slots.flatMap((s) => slotBatches(s.batch)))].filter((b) => !(kind === "section" && b === id)),
@@ -27,7 +29,7 @@ export function EntityPage({ data, kind, id, versionId, publishedAt }: { data: D
   const openHash = `#${kind}=${encodeURIComponent(id)}`;
   return (
     <main id="main" className="container seo-page">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }} />
+      <JsonLd data={breadcrumb} />
       <nav aria-label="Breadcrumb" className="crumbs"><Link href="/">JUIT Timetable</Link> › <Link href={`/#${kind}`}>{KIND_LABEL[kind]}</Link> › <span>{d.h1}</span></nav>
       <h1>{d.h1}</h1>
       <p className="lead">{d.summary}</p>

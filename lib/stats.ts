@@ -1,7 +1,8 @@
 // Workload and utilisation statistics computed from the published timetable.
 // Conventions: load = periods per week; a two-period lab counts 2; a class with
 // two faculty counts for each of them; TBA/placeholder codes are excluded.
-import { allRooms, allSections, slotBatches } from "./exportGrid";
+import { allRooms, allSections } from "./exportGrid";
+import { pushTo, slotBatches, slotsOf } from "./slotIndex";
 import { DAYS, type Dataset, type Faculty, type Slot } from "./types";
 
 const PLACEHOLDER = new Set(["TBA", "TBD", "NA", "N/A", "-", "XXX", "STAFF"]);
@@ -56,7 +57,7 @@ export function computeStats(data: Dataset, versionId: number, publishedAt?: str
   const byFac = new Map<string, Slot[]>();
   for (const s of slots) for (const id of s.facultyIds) {
     if (PLACEHOLDER.has(id.toUpperCase())) continue;
-    byFac.set(id, [...(byFac.get(id) ?? []), s]);
+    pushTo(byFac, id, s);
   }
   const teachingIds = new Set(byFac.keys());
   const allIds = new Set<string>([...data.faculty.map((f) => f.id), ...teachingIds]);
@@ -68,7 +69,7 @@ export function computeStats(data: Dataset, versionId: number, publishedAt?: str
     const f: Faculty | undefined = facById.get(id);
     const mine = byFac.get(id) ?? [];
     const perDay = new Map<string, number[]>();
-    for (const s of mine) perDay.set(s.day, [...(perDay.get(s.day) ?? []), s.period]);
+    for (const s of mine) pushTo(perDay, s.day, s.period);
     let maxPerDay = 0, busiestDay = "—", longestRun = 0;
     for (const [d, ps] of perDay) {
       if (ps.length > maxPerDay) { maxPerDay = ps.length; busiestDay = d; }
@@ -96,7 +97,7 @@ export function computeStats(data: Dataset, versionId: number, publishedAt?: str
 
   // ---- per department
   const deptMap = new Map<string, FacultyLoad[]>();
-  for (const f of faculty) deptMap.set(f.dept, [...(deptMap.get(f.dept) ?? []), f]);
+  for (const f of faculty) pushTo(deptMap, f.dept, f);
   const totalPeriods = faculty.reduce((a, f) => a + f.load, 0);
   const departments: DeptLoad[] = [...deptMap].map(([dept, fs]) => {
     const teaching = fs.filter((f) => f.load > 0); const ls = teaching.map((f) => f.load);
@@ -121,7 +122,7 @@ export function computeStats(data: Dataset, versionId: number, publishedAt?: str
   const teachingPeriods = data.periods.filter((p) => !p.isBreak).length;
   const capacity = teachingPeriods * DAYS.length;
   const rooms: RoomUse[] = allRooms(data).map((room) => {
-    const rs = slots.filter((s) => s.room === room);
+    const rs = slotsOf(data, "room", room);
     const used = new Set(rs.map((s) => `${s.day}|${s.period}`)).size;
     const byDay = new Map<string, number>(); for (const s of rs) byDay.set(s.day, (byDay.get(s.day) ?? 0) + 1);
     const busiestDay = [...byDay].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";

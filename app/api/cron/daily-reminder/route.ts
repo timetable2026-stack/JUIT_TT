@@ -1,6 +1,7 @@
-// Runs every morning from Vercel Cron (see vercel.json). Also callable by hand
-// with the same secret, which is how the admin panel's "send now" works.
-import { isAdmin } from "@/lib/auth";
+// Runs every morning from Vercel Cron (see vercel.json), or by hand with the same secret.
+// An admin session alone is not enough for GET: otherwise any link an admin clicked could
+// send the emails. The admin panel's "send now" uses POST /api/admin/reminders.
+import { isCron, requireAdmin } from "@/lib/auth";
 import { sendDailyReminders } from "@/lib/runReminders";
 import { SPACES } from "@/lib/space";
 import { mailboxConfigured, syncMailbox } from "@/lib/mailbox";
@@ -9,16 +10,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-function authorised(req: Request): boolean {
-  if (isAdmin(req)) return true;
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const header = req.headers.get("authorization") ?? "";
-  return header === `Bearer ${secret}`;
-}
-
-async function run(req: Request) {
-  if (!authorised(req)) return Response.json({ error: "Not authorised" }, { status: 401 });
+async function run() {
   // One run covers every space (the original site and e.g. /2026); a space whose
   // tables are not set up yet is reported, not fatal.
   const spaces = [];
@@ -38,5 +30,5 @@ async function run(req: Request) {
   return Response.json({ ok: true, ...first, spaces, mail });
 }
 
-export const GET = run;
-export const POST = run;
+export const GET = (req: Request) => (isCron(req) ? run() : Response.json({ error: "Not authorised" }, { status: 401 }));
+export const POST = (req: Request) => (isCron(req) ? null : requireAdmin(req)) ?? run();
